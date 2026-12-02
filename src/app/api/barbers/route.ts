@@ -3,75 +3,115 @@ import { db } from '@/db';
 import { users } from '@/db/schema';
 import { eq, and } from 'drizzle-orm';
 import crypto from 'crypto';
+import { getSession } from '@/lib/session';
+import { hashSecret } from '@/lib/password';
+import { barberCreateSchema, barberUpdateSchema } from '@/lib/validation';
 
-export async function GET(request: Request) {
+const SAFE_COLUMNS = {
+  id: true,
+  shopId: true,
+  name: true,
+  email: true,
+  role: true,
+  salaryType: true,
+  salaryValue: true,
+} as const;
+
+export async function GET() {
   try {
-    const { searchParams } = new URL(request.url);
-    const shopId = searchParams.get('shopId') || 'shop-cabelleros-1';
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    }
+    if (session.role !== 'admin') {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+    }
 
     const list = await db.query.users.findMany({
-      where: and(
-        eq(users.shopId, shopId),
-        eq(users.role, 'barber')
-      ),
+      where: and(eq(users.shopId, session.shopId), eq(users.role, 'barber')),
+      columns: SAFE_COLUMNS,
     });
 
     return NextResponse.json({ success: true, barbers: list });
   } catch (error) {
     console.error(error);
-    return NextResponse.json({ error: "Error al obtener barberos" }, { status: 500 });
+    return NextResponse.json({ error: 'Error al obtener barberos' }, { status: 500 });
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const { shopId = 'shop-cabelleros-1', name, email, pinCode, salaryType, salaryValue } = body;
-
-    if (!name || !pinCode) {
-      return NextResponse.json({ error: "Nombre y PIN son requeridos" }, { status: 400 });
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    }
+    if (session.role !== 'admin') {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
     }
 
+    const body = await request.json();
+    const parsed = barberCreateSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Datos inválidos', details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const { name, email, pinCode, salaryType, salaryValue } = parsed.data;
     const id = `user-barber-${crypto.randomUUID()}`;
+
     await db.insert(users).values({
       id,
-      shopId,
+      shopId: session.shopId,
       name,
       email: email || `${id}@cabelleros.com`,
-      pinCode,
+      pinHash: hashSecret(pinCode),
       role: 'barber',
       salaryType: salaryType || 'percentage',
-      salaryValue: Number(salaryValue) || 50,
+      salaryValue: salaryValue ?? 50,
     });
 
     return NextResponse.json({ success: true, id });
   } catch (error) {
     console.error(error);
-    return NextResponse.json({ error: "Error al crear barbero" }, { status: 500 });
+    return NextResponse.json({ error: 'Error al crear barbero' }, { status: 500 });
   }
 }
 
 export async function PUT(request: Request) {
   try {
-    const body = await request.json();
-    const { id, name, pinCode, salaryType, salaryValue } = body;
-
-    if (!id) {
-      return NextResponse.json({ error: "ID requerido" }, { status: 400 });
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     }
+    if (session.role !== 'admin') {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+    }
+
+    const body = await request.json();
+    const parsed = barberUpdateSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Datos inválidos', details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const { id, name, pinCode, salaryType, salaryValue } = parsed.data;
 
     await db.update(users)
       .set({
         ...(name && { name }),
-        ...(pinCode && { pinCode }),
+        ...(pinCode && { pinHash: hashSecret(pinCode) }),
         ...(salaryType && { salaryType }),
-        ...(salaryValue !== undefined && { salaryValue: Number(salaryValue) }),
+        ...(salaryValue !== undefined && { salaryValue }),
       })
-      .where(eq(users.id, id));
+      .where(and(eq(users.id, id), eq(users.shopId, session.shopId)));
 
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error(error);
-    return NextResponse.json({ error: "Error al actualizar barbero" }, { status: 500 });
+    return NextResponse.json({ error: 'Error al actualizar barbero' }, { status: 500 });
   }
 }

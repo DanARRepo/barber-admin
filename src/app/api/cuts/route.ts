@@ -1,23 +1,32 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/db';
 import { cutsLog, services, users } from '@/db/schema';
-import { eq, and, gte, sql } from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
 import crypto from 'crypto';
+import { getSession } from '@/lib/session';
+import { cutCreateSchema } from '@/lib/validation';
 
 export async function GET(request: Request) {
   try {
-    const { searchParams } = new URL(request.url);
-    const shopId = searchParams.get('shopId') || 'shop-cabelleros-1';
-    const barberId = searchParams.get('barberId');
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    }
 
-    // Fetch cuts with service and barber details
+    const { searchParams } = new URL(request.url);
+    // Un barbero solo puede ver sus propios cortes.
+    const barberId =
+      session.role === 'barber' ? session.userId : searchParams.get('barberId') || undefined;
+
     const cuts = await db.query.cutsLog.findMany({
       where: and(
-        eq(cutsLog.shopId, shopId),
+        eq(cutsLog.shopId, session.shopId),
         barberId ? eq(cutsLog.barberId, barberId) : undefined
       ),
       with: {
-        barber: true,
+        barber: {
+          columns: { id: true, name: true, role: true, salaryType: true, salaryValue: true },
+        },
         service: true,
       },
       orderBy: [sql`${cutsLog.createdAt} DESC`],
@@ -26,26 +35,40 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: true, cuts });
   } catch (error) {
     console.error(error);
-    return NextResponse.json({ error: "Error al obtener cortes" }, { status: 500 });
+    return NextResponse.json({ error: 'Error al obtener cortes' }, { status: 500 });
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const { shopId = 'shop-cabelleros-1', barberId, serviceId, paymentMethod = 'cash' } = body;
-
-    if (!barberId || !serviceId) {
-      return NextResponse.json({ error: "Barbero y servicio son requeridos" }, { status: 400 });
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     }
 
-    // Get service price
+    const body = await request.json();
+    const parsed = cutCreateSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Datos inválidos', details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const { serviceId, paymentMethod } = parsed.data;
+    // El barbero solo puede registrar cortes a su propio nombre.
+    const barberId = session.role === 'barber' ? session.userId : parsed.data.barberId;
+    if (!barberId) {
+      return NextResponse.json({ error: 'Barbero requerido' }, { status: 400 });
+    }
+
+    // Get service price (validando que pertenezca al shop de la sesión)
     const service = await db.query.services.findFirst({
       where: eq(services.id, serviceId),
     });
 
-    if (!service) {
-      return NextResponse.json({ error: "Servicio no encontrado" }, { status: 404 });
+    if (!service || service.shopId !== session.shopId) {
+      return NextResponse.json({ error: 'Servicio no encontrado' }, { status: 404 });
     }
 
     // Get barber agreement (percentage or fixed)
@@ -53,8 +76,8 @@ export async function POST(request: Request) {
       where: eq(users.id, barberId),
     });
 
-    if (!barber) {
-      return NextResponse.json({ error: "Barbero no encontrado" }, { status: 404 });
+    if (!barber || barber.shopId !== session.shopId) {
+      return NextResponse.json({ error: 'Barbero no encontrado' }, { status: 404 });
     }
 
     const priceCharged = service.price;
@@ -78,7 +101,7 @@ export async function POST(request: Request) {
     const id = `cut-${crypto.randomUUID()}`;
     await db.insert(cutsLog).values({
       id,
-      shopId,
+      shopId: session.shopId,
       barberId,
       serviceId,
       paymentMethod,
@@ -91,6 +114,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, id, priceCharged, barberEarnings, adminEarnings });
   } catch (error) {
     console.error(error);
-    return NextResponse.json({ error: "Error al registrar el corte" }, { status: 500 });
+    return NextResponse.json({ error: 'Error al registrar el corte' }, { status: 500 });
   }
 }

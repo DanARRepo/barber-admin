@@ -2,16 +2,22 @@ import { NextResponse } from 'next/server';
 import { db } from '@/db';
 import { cutsLog } from '@/db/schema';
 import { eq, sql } from 'drizzle-orm';
+import { getSession } from '@/lib/session';
 
-export async function GET(request: Request) {
+export async function GET() {
   try {
-    const { searchParams } = new URL(request.url);
-    const shopId = searchParams.get('shopId') || 'shop-cabelleros-1';
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    }
+    if (session.role !== 'admin') {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+    }
 
     const cuts = await db.query.cutsLog.findMany({
-      where: eq(cutsLog.shopId, shopId),
+      where: eq(cutsLog.shopId, session.shopId),
       with: {
-        barber: true,
+        barber: { columns: { id: true, name: true } },
         service: true,
       },
       orderBy: [sql`${cutsLog.createdAt} DESC`],
@@ -32,6 +38,6 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     console.error(error);
-    return NextResponse.json({ error: "Error al exportar CSV" }, { status: 500 });
+    return NextResponse.json({ error: 'Error al exportar CSV' }, { status: 500 });
   }
 }

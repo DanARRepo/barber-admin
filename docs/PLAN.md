@@ -1,0 +1,208 @@
+# Plan de Ejecución — Cabelleros (barber-admin)
+
+> Plan accionable derivado de [CODE_WIKI.md](./CODE_WIKI.md). La wiki describe el estado
+> *as-is*; este documento define el *to-be*: qué construir, en qué orden y con qué criterio de
+> "hecho". Se actualiza al cerrar cada tarea.
+
+## Cómo usar este plan
+
+- **Estados:** ⛔ Bloqueante · ⬜ Pendiente · 🟨 En progreso · ✅ Hecho.
+- **Prioridad:** `P0` bloquea a otras tareas · `P1` núcleo del flujo · `P2` mejora.
+- Cada tarea incluye: **Objetivo**, **Entregables**, **Criterios de aceptación**,
+  **Dependencias** y **Archivos** afectados.
+- Criterios de aceptación = condiciones verificables (no ambiguas).
+
+## Visión de fases
+
+```
+Fase 0  Prerrequisitos técnicos (P0)  ──►  bloquea todo lo demás
+        ├─ 0.1 Sesión / autenticación fuerte
+        ├─ 0.2 Seguridad (contraseña admin + hash de PIN)
+        ├─ 0.3 Estrategia de esquema / migraciones
+        └─ 0.4 Validación de entrada (zod)
+                 │
+                 ▼
+Fase 1  Tarea 5 · Gestión de Barberos y Acuerdos Salariales (UI)
+Fase 2  Tarea 6 · Panel de Barbero (Registro Rápido 1-tap)
+Fase 3  Tarea 7 · Dashboard de Admin y Reportes (+ cuadre de caja)
+Fase 4  Tarea 9 · Roles y protección de rutas (nueva)
+Fase 5  Tarea 8 · Pruebas y Verificación Local Completa
+```
+
+---
+
+## Fase 0 — Prerrequisitos técnicos `[P0]` ⛔
+
+Ninguna tarea de UI debe empezar sin cerrar esta fase: las pantallas de admin/barbero dependen de
+*saber quién es el usuario* y de una base de datos coherente.
+
+### 0.1 Sesión y autenticación fuerte
+
+- **Objetivo:** que el servidor conozca `userId`, `shopId` y `role` por sesión, no por parámetros.
+- **Entregables:**
+  - Emisión de sesión en `POST /api/auth/login` (cookie `httpOnly` firmada o JWT).
+  - Helper `getSession()` para leer la sesión en Route Handlers y páginas.
+  - Deriva `shopId`/`role` de la sesión; deja de aceptarlos como query/body.
+  - Logout (`DELETE`/`POST /api/auth/logout`).
+- **Criterios de aceptación:**
+  - [ ] Tras login, el navegador recibe una cookie de sesión; recargar `/` mantiene la sesión.
+  - [ ] Un handler sin sesión válida responde `401`.
+  - [ ] El `shopId` usado por la API proviene de la sesión (no manipulable por el cliente).
+  - [ ] Logout invalida la sesión.
+- **Dependencias:** ninguna.
+- **Archivos:** `src/lib/session.ts` (nuevo), `src/app/api/auth/login/route.ts`,
+  `src/app/login/page.tsx`, todos los `route.ts`.
+
+### 0.2 Seguridad de credenciales
+
+- **Objetivo:** eliminar el login de admin sin contraseña y el PIN en texto plano.
+- **Entregables:**
+  - Columna `password_hash` en `users` (solo admin) + `pin_hash` para barberos.
+  - Hashing con `bcrypt` (o `scrypt` nativo de Node).
+  - Login de admin valida contraseña; login de barbero compara hash del PIN.
+  - `seed.ts` siembra credenciales ya hasheadas.
+- **Criterios de aceptación:**
+  - [ ] Login admin con contraseña incorrecta → `401`.
+  - [ ] `pin_code` en claro no existe en la base; el PIN se compara por hash.
+  - [ ] El seed sigue permitiendo entrar (PIN `1234`/`5678` documentados como dev).
+- **Dependencias:** 0.3 (cambio de esquema).
+- **Archivos:** `src/db/schema.ts`, `src/db/init.ts` (o migración), `src/db/seed.ts`,
+  `src/app/api/auth/login/route.ts`, `src/app/api/barbers/route.ts`.
+
+### 0.3 Estrategia de esquema / migraciones
+
+- **Objetivo:** una sola fuente de verdad del esquema (fin de la duplicación `schema.ts`/`init.ts`).
+- **Entregables:**
+  - Flujo de migraciones `drizzle-kit generate` + `migrate`.
+  - Retirar el DDL manual de `init.ts` (o autogenerarlo desde el schema).
+  - Índices en `cuts_log(shop_id)`, `(barber_id)`, `(created_at)`.
+- **Criterios de aceptación:**
+  - [ ] `npm run db:migrate` crea/actualiza el esquema de forma idempotente.
+  - [ ] Cambiar un campo en `schema.ts` no requiere editar `init.ts` a mano.
+  - [ ] Existen los índices planificados.
+- **Dependencias:** ninguna (habilita 0.2 y cambios futuros de datos).
+- **Archivos:** `drizzle.config.ts`, `drizzle/` (salida), `src/db/init.ts`, `package.json`.
+
+### 0.4 Validación de entrada (zod)
+
+- **Objetivo:** rechazar payloads inválidos en el borde del sistema.
+- **Entregables:**
+  - Esquemas zod por endpoint (`login`, `barbers`, `services`, `cuts`).
+  - Respuesta `400` con detalle del campo inválido.
+- **Criterios de aceptación:**
+  - [ ] Body faltante o de tipo incorrecto → `400` (sin tocar la base).
+  - [ ] Los tipos del handler se derivan del esquema zod.
+- **Dependencias:** 0.1.
+- **Archivos:** `src/lib/validation.ts` (nuevo), `package.json` (dep `zod`), `route.ts`.
+
+---
+
+## Fase 1 — Tarea 5 · Gestión de Barberos y Acuerdos Salariales `[P1]` ⚠️
+
+- **Objetivo:** interfaz visual para administrar barberos, PINs y esquemas de comisión.
+- **Entregables:**
+  - Página `/admin/barbers`: listar barberos del shop.
+  - Formulario crear/editar: nombre, email, PIN, `salaryType` (percentage/fixed), `salaryValue`.
+  - Consumo de `GET/POST/PUT /api/barbers` (ya existentes).
+- **Criterios de aceptación:**
+  - [ ] Crear un barbero lo muestra en el listado y puede iniciar sesión con su PIN.
+  - [ ] Editar `salaryType`/`salaryValue` altera el reparto del siguiente corte registrado.
+  - [ ] Guardar con PIN vacío → validación visible (no `500`).
+- **Dependencias:** 0.1, 0.2, 0.4.
+- **Archivos:** `src/app/admin/barbers/page.tsx` (nuevo), componentes de formulario.
+
+## Fase 2 — Tarea 6 · Panel de Barbero (Registro Rápido de Cortes) `[P1]` ⏳
+
+- **Objetivo:** pantalla táctil de 1-tap para registrar cortes y ver ganancias del día.
+- **Entregables:**
+  - Página `/barber`: grid de servicios (grande, táctil).
+  - Selección de método de pago (Efectivo / Transferencia).
+  - Confirmación → `POST /api/cuts`.
+  - Contador de ganancias acumuladas del día (lee `GET /api/cuts?barberId=…`).
+- **Criterios de aceptación:**
+  - [ ] Registrar un corte toma ≤2 toques (servicio + método) + confirmar.
+  - [ ] Tras registrar, la ganancia del día se actualiza en pantalla.
+  - [ ] El corte aparece en `cuts_log` con `paymentMethod` y montos correctos.
+- **Dependencias:** 0.1 (sesión del barbero); API `cuts` ya existente.
+- **Archivos:** `src/app/barber/page.tsx` (nuevo), `src/app/api/cuts/route.ts` (reuso).
+
+## Fase 3 — Tarea 7 · Dashboard de Admin y Reportes `[P1]` ⚠️
+
+- **Objetivo:** vista principal con métricas globales, cuadre de caja y desglose por barbero.
+- **Entregables:**
+  - Nuevo endpoint de agregación `GET /api/reports/close?date=…` (por `paymentMethod` y por barbero).
+  - Página `/admin`: métricas del día (cortes, ingresos totales, comisión barberos, ingreso shop).
+  - Cuadre de caja: **Efectivo vs Transferencia**.
+  - Desglose por barbero.
+  - Botón "Exportar CSV" → `GET /api/export`.
+- **Criterios de aceptación:**
+  - [ ] Los totales del dashboard coinciden con `cuts_log` para el día (verificación cruzada).
+  - [ ] El cuadre separa Efectivo y Transferencia y su suma = total del día.
+  - [ ] El desglose por barbero suma el total del día.
+  - [ ] El CSV descargado contiene las filas esperadas.
+- **Dependencias:** 0.1, 0.4; datos de Fase 2 para verificación.
+- **Archivos:** `src/app/api/reports/close/route.ts` (nuevo), `src/app/admin/page.tsx` (nuevo).
+
+## Fase 4 — Tarea 9 · Roles y protección de rutas (nueva) `[P1]` ⛔
+
+- **Objetivo:** impedir que un barbero acceda a rutas de admin y viceversa.
+- **Entregables:**
+  - `src/middleware.ts` que valida la sesión y el rol por prefijo de ruta.
+  - Redirecciones: sin sesión → `/login`; rol incorrecto → su panel.
+- **Criterios de aceptación:**
+  - [ ] Barbero autenticado que visita `/admin` es redirigido a `/barber`.
+  - [ ] Usuario sin sesión que visita `/admin` o `/barber` va a `/login`.
+  - [ ] Admin puede acceder a `/admin`; barbero solo a `/barber`.
+- **Dependencias:** 0.1.
+- **Archivos:** `src/middleware.ts` (nuevo).
+
+## Fase 5 — Tarea 8 · Pruebas y Verificación Local Completa `[P2]` ⏳
+
+- **Objetivo:** flujo end-to-end reproducible (cortes → comisiones → CSV).
+- **Entregables:**
+  - Checklist reproducible que cubre: login (admin/barbero), registro de cortes, cálculo
+    automático de comisiones y descarga del CSV.
+  - (Opcional) Script de verificación (curl/`tsx`) que ejecute el flujo contra un `sqlite.db` limpio.
+- **Criterios de aceptación:**
+  - [ ] `npm run setup && npm run dev` permite completar el flujo sin errores.
+  - [ ] Corte con `salaryType=percentage` reparte según `salaryValue`.
+  - [ ] Corte con `salaryType=fixed` deja `barberEarnings=0` y `adminEarnings=priceCharged`.
+  - [ ] El CSV exportado refleja los cortes de prueba con sus montos.
+- **Dependencias:** Fases 0–4.
+- **Archivos:** `docs/` (checklist) y/o `scripts/verify.ts` (nuevo).
+
+---
+
+## Resumen de dependencias y secuencia
+
+| ID | Tarea | Prioridad | Depende de | Bloquea |
+|----|-------|-----------|------------|---------|
+| 0.1 | Sesión / auth fuerte | P0 | — | 0.2, 0.4, 1, 2, 3, 4, 5 |
+| 0.2 | Seguridad de credenciales | P0 | 0.3 | 1 |
+| 0.3 | Migraciones / esquema | P0 | — | 0.2 |
+| 0.4 | Validación (zod) | P0 | 0.1 | 1, 3 |
+| 1 | Tarea 5 · UI Barberos | P1 | 0.1, 0.2, 0.4 | 3 |
+| 2 | Tarea 6 · Panel Barbero | P1 | 0.1 | 3 |
+| 3 | Tarea 7 · Dashboard + Reportes | P1 | 0.1, 0.4, 1/2 | 5 |
+| 4 | Tarea 9 · Roles / middleware | P1 | 0.1 | 5 |
+| 5 | Tarea 8 · Pruebas E2E | P2 | 0–4 | — |
+
+**Ruta crítica:** `0.3 → 0.2 → 0.1 → 0.4 → (1 ∥ 2) → 3 → 5`.
+
+## Definición de "Hecho" (DoD) global
+
+Una tarea se considera ✅ Hecho cuando:
+
+1. Cumple **todos** sus criterios de aceptación.
+2. `npm run build` y `npm run lint` pasan sin errores.
+3. No introduce regresiones en el flujo de las tareas previas.
+4. La wiki ([CODE_WIKI.md](./CODE_WIKI.md)) y este plan se actualizan si cambia el
+   comportamiento o el estado.
+
+## Riesgos y supuestos
+
+- **Riesgo:** `better-sqlite3` es sincrónico y mono-instancia; válido para local/una barbería,
+  revisar si se escala a varios tenants en la nube.
+- **Riesgo:** migrar a sesión obliga a tocar todos los handlers; hacerlo antes de las UIs evita
+  retrabajos.
+- **Supuesto:** un admin por shop para esta etapa; multiusuario admin queda fuera de alcance.

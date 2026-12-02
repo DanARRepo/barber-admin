@@ -1,5 +1,6 @@
-import { db } from './index';
-import * as schema from './schema';
+import { db } from "./index";
+import * as schema from "./schema";
+import { hashSecret } from "../lib/password";
 
 async function seed() {
   console.log("Seeding database...");
@@ -12,24 +13,25 @@ async function seed() {
     slug: "cabelleros",
   }).onConflictDoNothing();
 
-  // 2. Create admin user
+  // 2. Create admin user (credencial por defecto de desarrollo: admin123)
   const adminId = "user-admin-1";
   await db.insert(schema.users).values({
     id: adminId,
     shopId,
     name: "Administrador Principal",
     email: "admin@cabelleros.com",
+    passwordHash: hashSecret("admin123"),
     role: "admin",
   }).onConflictDoNothing();
 
-  // 3. Create barbers with PIN
+  // 3. Create barbers with hashed PIN
   const barber1Id = "user-barber-1";
   await db.insert(schema.users).values({
     id: barber1Id,
     shopId,
     name: "Carlos El Barbero",
     email: "carlos@cabelleros.com",
-    pinCode: "1234",
+    pinHash: hashSecret("1234"),
     role: "barber",
     salaryType: "percentage",
     salaryValue: 50, // 50% split
@@ -41,7 +43,7 @@ async function seed() {
     shopId,
     name: "Mateo El Fino",
     email: "mateo@cabelleros.com",
-    pinCode: "5678",
+    pinHash: hashSecret("5678"),
     role: "barber",
     salaryType: "percentage",
     salaryValue: 60, // 60% for barber
