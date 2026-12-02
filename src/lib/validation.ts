@@ -25,6 +25,7 @@ export const barberCreateSchema = z.object({
 export const barberUpdateSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1).optional(),
+  email: z.string().email().optional(),
   pinCode: z.string().min(4).optional(),
   salaryType: z.enum(["percentage", "fixed"]).optional(),
   salaryValue: z.coerce.number().nonnegative().optional(),

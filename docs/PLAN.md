@@ -97,7 +97,7 @@ Ninguna tarea de UI debe empezar sin cerrar esta fase: las pantallas de admin/ba
 
 ---
 
-## Fase 1 — Tarea 5 · Gestión de Barberos y Acuerdos Salariales `[P1]` ⚠️
+## Fase 1 — Tarea 5 · Gestión de Barberos y Acuerdos Salariales `[P1]` ✅
 
 - **Objetivo:** interfaz visual para administrar barberos, PINs y esquemas de comisión.
 - **Entregables:**
@@ -105,11 +105,12 @@ Ninguna tarea de UI debe empezar sin cerrar esta fase: las pantallas de admin/ba
   - Formulario crear/editar: nombre, email, PIN, `salaryType` (percentage/fixed), `salaryValue`.
   - Consumo de `GET/POST/PUT /api/barbers` (ya existentes).
 - **Criterios de aceptación:**
-  - [ ] Crear un barbero lo muestra en el listado y puede iniciar sesión con su PIN.
-  - [ ] Editar `salaryType`/`salaryValue` altera el reparto del siguiente corte registrado.
-  - [ ] Guardar con PIN vacío → validación visible (no `500`).
+  - [x] Crear un barbero lo muestra en el listado y puede iniciar sesión con su PIN.
+  - [x] Editar `salaryType`/`salaryValue` altera el reparto del siguiente corte registrado.
+  - [x] Guardar con PIN vacío → validación visible (no `500`).
 - **Dependencias:** 0.1, 0.2, 0.4.
-- **Archivos:** `src/app/admin/barbers/page.tsx` (nuevo), componentes de formulario.
+- **Archivos:** `src/app/admin/barbers/page.tsx` (nuevo), `src/lib/validation.ts`,
+  `src/app/api/barbers/route.ts`, `src/app/login/page.tsx`.
 
 ## Fase 2 — Tarea 6 · Panel de Barbero (Registro Rápido de Cortes) `[P1]` ⏳
 
@@ -140,6 +141,11 @@ Ninguna tarea de UI debe empezar sin cerrar esta fase: las pantallas de admin/ba
   - [ ] El cuadre separa Efectivo y Transferencia y su suma = total del día.
   - [ ] El desglose por barbero suma el total del día.
   - [ ] El CSV descargado contiene las filas esperadas.
+- **Nota de alcance (sueldo `fixed`):** el dashboard reporta **margen bruto** (`adminEarnings`) y
+  **no** descuenta el sueldo fijo de los barberos con `salaryType='fixed'` (su `salaryValue` no se
+  usa hoy). El **cuadre de caja** (efectivo vs transferencia) es independiente del tipo de acuerdo:
+  mide el dinero cobrado. La liquidación de sueldos fijos se abordará en un **módulo de nómina
+  futuro** (fuera del alcance de este plan).
 - **Dependencias:** 0.1, 0.4; datos de Fase 2 para verificación.
 - **Archivos:** `src/app/api/reports/close/route.ts` (nuevo), `src/app/admin/page.tsx` (nuevo).
 
@@ -203,6 +209,10 @@ Una tarea se considera ✅ Hecho cuando:
 
 - **Riesgo:** `better-sqlite3` es sincrónico y mono-instancia; válido para local/una barbería,
   revisar si se escala a varios tenants en la nube.
-- **Riesgo:** migrar a sesión obliga a tocar todos los handlers; hacerlo antes de las UIs evita
-  retrabajos.
+- **Resuelto (Fase 0):** la migración a sesión se completó **antes** de las UIs, evitando
+  retrabajos en los handlers.
+- **Regla de negocio — sueldo `fixed`:** el barbero con sueldo fijo acumula **0 por corte** y el
+  shop retiene el **100%**; el `salaryValue` fijo **no se usa ni se descuenta** de la utilidad, por
+  lo que el "ingreso shop" es **margen bruto**. El **cuadre de caja no se ve afectado** (mide el
+  dinero cobrado). La liquidación de sueldos queda **fuera de alcance** (módulo de nómina futuro).
 - **Supuesto:** un admin por shop para esta etapa; multiusuario admin queda fuera de alcance.

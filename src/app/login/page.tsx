@@ -34,7 +34,8 @@ function LoginForm() {
       const data = await response.json();
 
       if (data.success) {
-        router.push('/');
+        const role = data.user?.role;
+        router.push(role === 'admin' ? '/admin/barbers' : '/');
         router.refresh();
       } else {
         setError(data.error || 'No se pudo iniciar sesión');

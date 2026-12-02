@@ -17,6 +17,15 @@ const SAFE_COLUMNS = {
   salaryValue: true,
 } as const;
 
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    String((error as { code: unknown }).code).startsWith('SQLITE_CONSTRAINT')
+  );
+}
+
 export async function GET() {
   try {
     const session = await getSession();
@@ -75,6 +84,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, id });
   } catch (error) {
     console.error(error);
+    if (isUniqueViolation(error)) {
+      return NextResponse.json({ error: 'Ese correo ya está en uso' }, { status: 400 });
+    }
     return NextResponse.json({ error: 'Error al crear barbero' }, { status: 500 });
   }
 }
@@ -98,11 +110,12 @@ export async function PUT(request: Request) {
       );
     }
 
-    const { id, name, pinCode, salaryType, salaryValue } = parsed.data;
+    const { id, name, email, pinCode, salaryType, salaryValue } = parsed.data;
 
     await db.update(users)
       .set({
         ...(name && { name }),
+        ...(email && { email }),
         ...(pinCode && { pinHash: hashSecret(pinCode) }),
         ...(salaryType && { salaryType }),
         ...(salaryValue !== undefined && { salaryValue }),
@@ -112,6 +125,9 @@ export async function PUT(request: Request) {
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error(error);
+    if (isUniqueViolation(error)) {
+      return NextResponse.json({ error: 'Ese correo ya está en uso' }, { status: 400 });
+    }
     return NextResponse.json({ error: 'Error al actualizar barbero' }, { status: 500 });
   }
 }
