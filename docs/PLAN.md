@@ -112,20 +112,21 @@ Ninguna tarea de UI debe empezar sin cerrar esta fase: las pantallas de admin/ba
 - **Archivos:** `src/app/admin/barbers/page.tsx` (nuevo), `src/lib/validation.ts`,
   `src/app/api/barbers/route.ts`, `src/app/login/page.tsx`.
 
-## Fase 2 — Tarea 6 · Panel de Barbero (Registro Rápido de Cortes) `[P1]` ⏳
+## Fase 2 — Tarea 6 · Panel de Barbero (Registro Rápido de Cortes) `[P1]` ✅
 
 - **Objetivo:** pantalla táctil de 1-tap para registrar cortes y ver ganancias del día.
 - **Entregables:**
   - Página `/barber`: grid de servicios (grande, táctil).
   - Selección de método de pago (Efectivo / Transferencia).
-  - Confirmación → `POST /api/cuts`.
-  - Contador de ganancias acumuladas del día (lee `GET /api/cuts?barberId=…`).
+  - Confirmación → `POST /api/cuts` (el `barberId` lo fuerza el servidor desde la sesión).
+  - Contador de ganancias acumuladas del día (lee `GET /api/cuts` de la sesión).
 - **Criterios de aceptación:**
-  - [ ] Registrar un corte toma ≤2 toques (servicio + método) + confirmar.
-  - [ ] Tras registrar, la ganancia del día se actualiza en pantalla.
-  - [ ] El corte aparece en `cuts_log` con `paymentMethod` y montos correctos.
+  - [x] Registrar un corte toma ≤2 toques (servicio + método) + confirmar.
+  - [x] Tras registrar, la ganancia del día se actualiza en pantalla.
+  - [x] El corte aparece en `cuts_log` con `paymentMethod` y montos correctos.
 - **Dependencias:** 0.1 (sesión del barbero); API `cuts` ya existente.
-- **Archivos:** `src/app/barber/page.tsx` (nuevo), `src/app/api/cuts/route.ts` (reuso).
+- **Archivos:** `src/app/barber/page.tsx` (nuevo), `src/app/login/page.tsx` (redirect a `/barber`),
+  `src/app/api/cuts/route.ts` (reuso).
 
 ## Fase 3 — Tarea 7 · Dashboard de Admin y Reportes `[P1]` ⚠️
 

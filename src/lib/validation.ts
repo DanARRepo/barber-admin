@@ -16,7 +16,7 @@ export const loginSchema = z.discriminatedUnion("type", [
 
 export const barberCreateSchema = z.object({
   name: z.string().min(1),
-  email: z.string().email().optional(),
+  email: z.string().email().nullable().optional(),
   pinCode: z.string().min(4),
   salaryType: z.enum(["percentage", "fixed"]).optional(),
   salaryValue: z.coerce.number().nonnegative().optional(),
@@ -25,7 +25,7 @@ export const barberCreateSchema = z.object({
 export const barberUpdateSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1).optional(),
-  email: z.string().email().optional(),
+  email: z.string().email().nullable().optional(),
   pinCode: z.string().min(4).optional(),
   salaryType: z.enum(["percentage", "fixed"]).optional(),
   salaryValue: z.coerce.number().nonnegative().optional(),

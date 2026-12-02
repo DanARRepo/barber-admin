@@ -74,7 +74,7 @@ export async function POST(request: Request) {
       id,
       shopId: session.shopId,
       name,
-      email: email || `${id}@cabelleros.com`,
+      email: email?.trim() || null,
       pinHash: hashSecret(pinCode),
       role: 'barber',
       salaryType: salaryType || 'percentage',
@@ -115,7 +115,7 @@ export async function PUT(request: Request) {
     await db.update(users)
       .set({
         ...(name && { name }),
-        ...(email && { email }),
+        ...(email !== undefined && { email: email?.trim() || null }),
         ...(pinCode && { pinHash: hashSecret(pinCode) }),
         ...(salaryType && { salaryType }),
         ...(salaryValue !== undefined && { salaryValue }),

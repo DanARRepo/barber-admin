@@ -50,9 +50,11 @@ barberías (shops) dentro de una misma instancia.
 **Estado actual (resumen)**
 
 - Backend/API y capa de datos: implementados para *shops, users (admin/barber), services, cuts_log*.
-- Autenticación: endpoint de login funcional pero **sin gestión de sesión**.
-- UI: solo pantalla de **login** y una home de marcador. Los paneles de Administrador y Barbero
-  están **pendientes** (ver [sección 12](#12-estado-del-plan-y-roadmap-8-tareas)).
+- Autenticación: login con **sesión** (cookie `httpOnly` firmada), contraseña de admin y PIN
+  hasheados; handlers derivan `shopId`/`role` de la sesión.
+- UI: **login**, **gestión de barberos** (`/admin/barbers`) y **panel de barbero** (`/barber`)
+  implementados. Faltan el **dashboard del admin con reportes** y el **middleware de roles**
+  (ver [sección 12](#12-estado-del-plan-y-roadmap-8-tareas)).
 
 ---
 
@@ -67,7 +69,8 @@ través de Drizzle ORM.
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                        Navegador (Cliente)                        │
-│   /  (home)        /login?type=admin|barber&shop=<slug>           │
+│   /  (home)   /login?type=admin|barber&shop=<slug>               │
+│   /admin/barbers (admin)      /barber (barbero)                  │
 └───────────────────────────────┬───────────────────────────────────┘
                                 │ fetch() JSON / navegación
                                 ▼
@@ -75,10 +78,11 @@ través de Drizzle ORM.
 │                    Next.js (App Router, servidor)                 │
 │                                                                   │
 │   Páginas (React/TSX)            Route Handlers (API)             │
-│   ├─ app/page.tsx                ├─ POST /api/auth/login          │
-│   ├─ app/login/page.tsx          ├─ GET|POST|PUT /api/barbers     │
-│   └─ app/layout.tsx              ├─ GET|POST      /api/services   │
-│                                  ├─ GET|POST      /api/cuts      │
+│   ├─ app/page.tsx                ├─ POST       /api/auth/login    │
+│   ├─ app/login/page.tsx          ├─ POST       /api/auth/logout   │
+│   ├─ app/admin/barbers/page.tsx  ├─ GET|POST|PUT /api/barbers     │
+│   ├─ app/barber/page.tsx         ├─ GET|POST      /api/services   │
+│   └─ app/layout.tsx              ├─ GET|POST      /api/cuts      │
 │                                  └─ GET           /api/export    │
 └───────────────────────────────┬───────────────────────────────────┘
                                 │  db.query / db.insert / db.update
@@ -95,19 +99,19 @@ El aislamiento por barbería se apoya en las siguientes decisiones del código:
 
 - Cada entidad de negocio (`users`, `services`, `cuts_log`) tiene una columna `shop_id` que
   referencia `shops.id`.
-- Todas las consultas de la API filtran por `shopId`. En ausencia del parámetro, se usa el valor
-  por defecto **`shop-cabelleros-1`** (hardcodeado en cada handler).
+- Todas las consultas de la API filtran por el `shopId` de la **sesión** (cookie firmada); el
+  cliente no lo envía.
 - El login resuelve primero el shop por `slug` (`shops.slug`) y luego busca el usuario dentro de
-  ese shop.
+  ese shop; el `shopId` resuelto se guarda en la sesión.
 
-> ⚠️ La multi-tenencia actual es *soft*: el `shopId` viaja como parámetro de query/body y no se
-> deriva de una sesión autenticada. Ver [sección 14](#14-observaciones-técnicas-y-deuda-técnica).
+> ✅ La multi-tenencia es *fuerte*: el `shopId` se deriva de la sesión autenticada y no es
+> manipulable por el cliente (ver [sección 14](#14-observaciones-técnicas-y-deuda-técnica)).
 
 ### 2.3 Ciclo de una petición (ejemplo: registrar un corte)
 
-1. El cliente hace `POST /api/cuts` con `{ shopId, barberId, serviceId, paymentMethod }`.
-2. El handler valida `barberId` y `serviceId`.
-3. Recupera el `service` (precio) y el `barber` (esquema salarial) desde Drizzle.
+1. El barbero autenticado hace `POST /api/cuts` con `{ serviceId, paymentMethod }`.
+2. El handler lee la sesión (si no hay, `401`) y toma `barberId`/`shopId` de ella, no del body.
+3. Valida el payload con `zod` y recupera el `service` (precio) y el `barber` (esquema salarial).
 4. Calcula `barberEarnings` y `adminEarnings` según `salaryType`.
 5. Inserta la fila en `cuts_log` con `id = cut-<uuid>` y `createdAt = new Date()`.
 6. Devuelve `{ success, id, priceCharged, barberEarnings, adminEarnings }`.
@@ -138,6 +142,8 @@ barber-admin/
     │   ├── admin/
     │   │   └── barbers/
     │   │       └── page.tsx   # Gestión de barberos y acuerdos (Tarea 5)
+    │   ├── barber/
+    │   │   └── page.tsx       # Panel de barbero: registro 1-tap (Tarea 6)
     │   └── api/               # Route Handlers (backend)
     │       ├── auth/login/route.ts
     │       ├── auth/logout/route.ts
@@ -423,8 +429,8 @@ Componente cliente (`'use client'`) que:
    - **Barbero:** campo *Código PIN* + selector de **Tienda** (hoy con una sola opción).
 3. En `handleSubmit`, hace `fetch('/api/auth/login', { method:'POST', ... })` con el payload
    correspondiente al tipo.
-4. Si `data.success`, navega a `/admin/barbers` (si `data.user.role === 'admin'`) o a `/`
-   (barbero) con `router.push(...)`.
+4. Si `data.success`, navega a `/admin/barbers` (si `data.user.role === 'admin'`) o a `/barber`
+   (barbero) con `router.push(...)`, y llama `router.refresh()`.
 5. Ofrece un enlace "Cambiar a Administrador/Barbero" que alterna `?type=`.
 6. Maneja estado de `loading` y muestra el `error` devuelto por la API.
 
@@ -444,8 +450,25 @@ Componente cliente que implementa la interfaz de administración de barberos:
 4. Formulario: nombre, correo (opcional), PIN, tipo de acuerdo (`percentage`/`fixed`) y valor.
    - Validación en cliente: nombre obligatorio, PIN mín. 4 dígitos (solo en creación; en edición
      vacío = no cambiar), correo válido, valor numérico positivo y porcentaje ≤ 100.
+   - El correo puede omitirse o borrarse; en base de datos queda `NULL` (no se inventa uno).
+     El salario fijo se captura en COP con separador de miles y sin centavos; el porcentaje sigue
+     siendo un valor entre 0 y 100.
    - Envía `POST /api/barbers` (crear) o `PUT /api/barbers` (editar, solo con los campos
      enviados). Muestra el error del servidor (p. ej. correo duplicado → `400`).
+5. Botón **Cerrar sesión** → `POST /api/auth/logout` y redirección a `/login`.
+
+### 7.5 [barber/page.tsx](file:///Users/daniel/Documents/cabelleros/barber-admin/src/app/barber/page.tsx) — Panel de Barbero (Tarea 6)
+
+Componente cliente optimizado para uso táctil (tablet/móvil):
+
+1. Al montar carga en paralelo `GET /api/services` y `GET /api/cuts`; si cualquiera responde
+   `401`, redirige a `/login`.
+2. Cabecera con la **Ganancia de hoy** (suma de `barberEarnings` de los cortes desde
+   `startOfToday()`), el número de cortes y lo facturado.
+3. Grid táctil de servicios; al tocar uno se abre un modal de confirmación donde se elige el
+   **método de pago** (Efectivo / Transferencia).
+4. Confirmar envía `POST /api/cuts` con `{ serviceId, paymentMethod }` (sin `barberId`: lo impone
+   el servidor desde la sesión) y recarga los datos para refrescar la ganancia del día.
 5. Botón **Cerrar sesión** → `POST /api/auth/logout` y redirección a `/login`.
 
 ---
@@ -614,7 +637,7 @@ tareas **1–4** se derivan de lo implementado. Complementado con los pendientes
 | 3 | Inicialización y seed de la base | ✅ Completado | Migraciones `drizzle/` + `src/db/migrate.ts`, `src/db/seed.ts` |
 | 4 | Autenticación (admin por email+contraseña / barbero por PIN) | ✅ Completado | `api/auth/login/route.ts` + [session.ts](file:///Users/daniel/Documents/cabelleros/barber-admin/src/lib/session.ts) (cookie firmada) |
 | 5 | Gestión de Barberos y Acuerdos Salariales | ✅ Completado | UI [admin/barbers/page.tsx](file:///Users/daniel/Documents/cabelleros/barber-admin/src/app/admin/barbers/page.tsx) + API `api/barbers` (GET/POST/PUT) |
-| 6 | Panel de Barbero (Registro Rápido de Cortes) | ⏳ Pendiente UI | Backend `api/cuts` listo; falta **pantalla táctil 1-tap** (servicio + método de pago + ganancias del día) |
+| 6 | Panel de Barbero (Registro Rápido de Cortes) | ✅ Completado | UI [barber/page.tsx](file:///Users/daniel/Documents/cabelleros/barber-admin/src/app/barber/page.tsx) (grid táctil + método de pago + ganancia del día) sobre `api/cuts` |
 | 7 | Dashboard de Admin y Reportes | ⚠️ Parcial | Backend `api/export` (CSV) listo; **falta** la vista principal con métricas globales, cuadre de caja por método de pago y desglose por barbero |
 | 8 | Pruebas y Verificación Local Completa | ⏳ Pendiente | Flujo de prueba **end-to-end** (registro de cortes, cálculo automático de comisiones y descarga del CSV) |
 
@@ -627,9 +650,10 @@ tareas **1–4** se derivan de lo implementado. Complementado con los pendientes
   - Backend: API `/api/barbers` (GET, POST, PUT) con sesión de admin; alta/edición de nombre,
     correo, PIN (hasheado) y acuerdo salarial (porcentaje vs fijo).
   - Frontend: página `/admin/barbers` con listado y formulario modal de crear/editar.
-- **Tarea 6 — Panel de Barbero (Registro Rápido de Cortes)** `[⏳ Pendiente UI]`
-  - Pendiente: pantalla táctil de 1-tap para seleccionar servicio, método de pago
-    (Efectivo / Transferencia) y ver ganancias acumuladas del día.
+- **Tarea 6 — Panel de Barbero (Registro Rápido de Cortes)** `[✅ Completado]`
+  - Frontend: página `/barber` con grid táctil de servicios, selector de método de pago
+    (Efectivo / Transferencia), confirmación vía `POST /api/cuts` y ganancia acumulada del día.
+  - El `barberId`/`shopId` provienen de la sesión; el login del barbero redirige a `/barber`.
 - **Tarea 7 — Dashboard de Admin y Reportes** `[⚠️ Parcial]`
   - Backend: endpoint `/api/export` para descarga en CSV listo.
   - Pendiente: vista principal con métricas globales, cuadre de caja por método de pago y

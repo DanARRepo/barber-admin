@@ -8,7 +8,7 @@ type SalaryType = 'percentage' | 'fixed';
 type Barber = {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   salaryType: SalaryType | null;
   salaryValue: number | null;
 };
@@ -31,6 +31,20 @@ const EMPTY_FORM: FormState = {
 };
 
 const money = (value: number) => `$${value.toLocaleString('es-CO')}`;
+const formatCOPInput = (value: string) => {
+  const digits = value.replace(/\D/g, '');
+  return digits ? new Intl.NumberFormat('es-CO').format(Number(digits)) : '';
+};
+
+function caretAfterDigits(value: string, digitCount: number): number {
+  if (digitCount === 0) return 0;
+  let seen = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    if (/\d/.test(value[index])) seen += 1;
+    if (seen === digitCount) return index + 1;
+  }
+  return value.length;
+}
 
 function agreementLabel(barber: Barber): string {
   if (barber.salaryType === 'fixed') {
@@ -134,10 +148,10 @@ export default function BarbersPage() {
 
     const payload: Record<string, unknown> = {
       name: form.name.trim(),
+      email: form.email.trim() || null,
       salaryType: form.salaryType,
       salaryValue,
     };
-    if (form.email.trim()) payload.email = form.email.trim();
     if (pinCode) payload.pinCode = pinCode;
 
     setSaving(true);
@@ -234,7 +248,9 @@ export default function BarbersPage() {
                   <tr key={barber.id} className="hover:bg-slate-50/60">
                     <td className="px-6 py-4">
                       <p className="font-medium text-slate-900">{barber.name}</p>
-                      <p className="text-xs text-slate-500">{barber.email}</p>
+                      <p className="text-xs text-slate-500">
+                        {barber.email || 'Sin correo registrado'}
+                      </p>
                     </td>
                     <td className="px-6 py-4">
                       <span
@@ -328,15 +344,47 @@ export default function BarbersPage() {
                 </div>
                 <div>
                   <label className="mb-1 block text-sm font-medium text-slate-700">
-                    {form.salaryType === 'percentage' ? 'Porcentaje (%)' : 'Monto fijo'}
+                    {form.salaryType === 'percentage' ? 'Porcentaje (%)' : 'Monto fijo (COP)'}
                   </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={form.salaryValue}
-                    onChange={(event) => setForm({ ...form, salaryValue: event.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
-                  />
+                  {form.salaryType === 'fixed' ? (
+                    <>
+                      <div className="flex items-center rounded-xl border border-slate-300 focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-200">
+                        <span className="pl-4 text-sm font-medium text-slate-400">COP $</span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={formatCOPInput(form.salaryValue)}
+                          onChange={(event) => {
+                            const input = event.currentTarget;
+                            const cursor = input.selectionStart ?? input.value.length;
+                            const digitsBeforeCursor = input.value
+                              .slice(0, cursor)
+                              .replace(/\D/g, '').length;
+                            const digits = input.value.replace(/\D/g, '');
+                            const formatted = formatCOPInput(digits);
+                            setForm({ ...form, salaryValue: digits });
+                            requestAnimationFrame(() => {
+                              const position = caretAfterDigits(formatted, digitsBeforeCursor);
+                              input.setSelectionRange(position, position);
+                            });
+                          }}
+                          className="min-w-0 flex-1 rounded-r-xl px-3 py-2.5 text-sm focus:outline-none"
+                        />
+                      </div>
+                      <p className="mt-1 text-xs text-slate-400">
+                        Pesos colombianos; sin centavos.
+                      </p>
+                    </>
+                  ) : (
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={form.salaryValue}
+                      onChange={(event) => setForm({ ...form, salaryValue: event.target.value })}
+                      className="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                    />
+                  )}
                 </div>
               </div>
 
