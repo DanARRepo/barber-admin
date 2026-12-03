@@ -167,20 +167,22 @@ Ninguna tarea de UI debe empezar sin cerrar esta fase: las pantallas de admin/ba
 - **Archivos:** `src/middleware.ts`, `src/lib/session-shared.ts`,
   `src/lib/session-token.ts`, `src/lib/session.ts`.
 
-## Fase 5 — Tarea 8 · Pruebas y Verificación Local Completa `[P2]` ⏳
+## Fase 5 — Tarea 8 · Pruebas y Verificación Local Completa `[P2]` ✅
 
 - **Objetivo:** flujo end-to-end reproducible (cortes → comisiones → CSV).
 - **Entregables:**
-  - Checklist reproducible que cubre: login (admin/barbero), registro de cortes, cálculo
-    automático de comisiones y descarga del CSV.
-  - (Opcional) Script de verificación (curl/`tsx`) que ejecute el flujo contra un `sqlite.db` limpio.
+  - Guía reproducible en `docs/VERIFICACION_LOCAL.md`.
+  - Script `npm run verify:local` que prueba el flujo contra la base local sin borrar datos
+    existentes; crea y limpia usuarios/cortes temporales.
 - **Criterios de aceptación:**
-  - [ ] `npm run setup && npm run dev` permite completar el flujo sin errores.
-  - [ ] Corte con `salaryType=percentage` reparte según `salaryValue`.
-  - [ ] Corte con `salaryType=fixed` deja `barberEarnings=0` y `adminEarnings=priceCharged`.
-  - [ ] El CSV exportado refleja los cortes de prueba con sus montos.
+  - [x] `npm run setup && npm run dev` permite completar el flujo sin errores.
+  - [x] Corte con `salaryType=percentage` reparte según `salaryValue`.
+  - [x] Corte con `salaryType=fixed` deja `barberEarnings=0` y `adminEarnings=priceCharged`.
+  - [x] El CSV exportado refleja los cortes de prueba con sus montos.
+  - [x] `npm run lint` y `npm run build` pasan sin errores.
 - **Dependencias:** Fases 0–4.
-- **Archivos:** `docs/` (checklist) y/o `scripts/verify.ts` (nuevo).
+- **Archivos:** `docs/VERIFICACION_LOCAL.md`, `scripts/verify-local.ts`, `package.json`,
+  `package-lock.json`, `.eslintrc.json`.
 
 ---
 

@@ -561,7 +561,8 @@ Centralizado en `POST /api/cuts`. Puntos a tener presentes:
 |---------|-----|
 | `typescript` | Compilación/tipado |
 | `drizzle-kit` | Generación de migraciones/config |
-| `tsx` | Ejecutar scripts TS (`db:migrate`, `db:seed`) |
+| `tsx` | Ejecutar scripts TS (`db:migrate`, `db:seed`, `verify:local`) |
+| `eslint`, `eslint-config-next` | Reglas Next.js/TypeScript para `npm run lint` |
 | `tailwindcss`, `postcss`, `autoprefixer` | Estilos |
 | `@types/node`, `@types/react`, `@types/react-dom` | Tipos |
 
@@ -603,6 +604,7 @@ Alias de importación: `@/*` → `./src/*` (definido en
 | `build` | `next build` | Build de producción |
 | `start` | `next start` | Servidor de producción |
 | `lint` | `next lint` | Lint |
+| `verify:local` | `tsx scripts/verify-local.ts` | Prueba end-to-end contra el servidor local |
 | `db:generate` | `drizzle-kit generate` | Genera una migración desde el schema |
 | `db:migrate` | `tsx src/db/migrate.ts` | Aplica migraciones |
 | `db:seed` | `tsx src/db/seed.ts` | Inserta datos iniciales |
@@ -620,8 +622,8 @@ Alias de importación: `@/*` → `./src/*` (definido en
 ### Pasos
 
 ```bash
-# 1. Instalar dependencias
-npm install
+# 1. Instalar dependencias (Next 15 + React 19 requiere la resolución legacy del repo)
+npm install --legacy-peer-deps
 
 # 2. Aplicar migraciones y sembrar datos (crea sqlite.db)
 npm run setup        # equivale a: npm run db:migrate && npm run db:seed
@@ -637,11 +639,11 @@ npm run build && npm run start
 
 | Rol | Acceso |
 |-----|--------|
-| Administrador | `admin@cabelleros.com` (login con email) |
+| Administrador | `admin@cabelleros.com` / `admin123` (credenciales de desarrollo) |
 | Barbero (Carlos) | PIN `1234` |
 | Barbero (Mateo) | PIN `5678` |
 
-Rutas: `/` (home), `/login?type=admin`, `/login?type=barber`.
+Rutas: `/`, `/login?type=admin`, `/login?type=barber`, `/admin`, `/admin/barbers`, `/barber`.
 
 ### Pruebas rápidas de API
 
@@ -654,6 +656,13 @@ curl -c cookies.txt -X POST localhost:3000/api/auth/login \
 curl -b cookies.txt 'localhost:3000/api/reports/close?date=2026-12-03'
 curl -b cookies.txt 'localhost:3000/api/export?date=2026-12-03' -o reporte.csv
 ```
+
+### Verificación end-to-end
+
+Con `npm run dev` activo, ejecuta `npm run verify:local` en otra terminal. El script recorre el
+flujo de login, cortes percentage/fixed, permisos, cierre diario y CSV; requiere una base preparada
+con `npm run setup`. Consulta la [guía de verificación local](./VERIFICACION_LOCAL.md) para alcance,
+variables opcionales y política de limpieza.
 
 ---
 
@@ -675,7 +684,7 @@ añade la protección de rutas, y las tareas **1–4** se derivan de lo implemen
 | 5 | Gestión de Barberos y Acuerdos Salariales | ✅ Completado | UI [admin/barbers/page.tsx](file:///Users/daniel/Documents/cabelleros/barber-admin/src/app/admin/barbers/page.tsx) + API `api/barbers` (GET/POST/PUT) |
 | 6 | Panel de Barbero (Registro Rápido de Cortes) | ✅ Completado | UI [barber/page.tsx](file:///Users/daniel/Documents/cabelleros/barber-admin/src/app/barber/page.tsx) (grid táctil + método de pago + ganancia del día) sobre `api/cuts` |
 | 7 | Dashboard de Admin y Reportes | ✅ Completado | UI `/admin`, endpoint `api/reports/close` y CSV por fecha |
-| 8 | Pruebas y Verificación Local Completa | ⏳ Pendiente | Flujo de prueba **end-to-end** (registro de cortes, cálculo automático de comisiones y descarga del CSV) |
+| 8 | Pruebas y Verificación Local Completa | ✅ Completado | `npm run verify:local` (16 controles), `npm run lint` y `npm run build` |
 | 9 | Roles y protección de rutas | ✅ Completado | Middleware para `/admin` y `/barber`, valida sesión y rol |
 
 ### 12.1 Detalle de las tareas (según el plan)
@@ -695,18 +704,18 @@ añade la protección de rutas, y las tareas **1–4** se derivan de lo implemen
   - Dashboard `/admin` con métricas diarias, efectivo vs transferencia y desglose por barbero.
   - `GET /api/reports/close` agrega cortes por fecha en zona `America/Bogota`; el CSV exporta
     esa misma fecha seleccionada.
-- **Tarea 8 — Pruebas y Verificación Local Completa** `[⏳ Pendiente]`
-  - Pendiente: flujo de prueba end-to-end (registro de cortes, cálculo automático de comisiones
-    y descarga del CSV).
+- **Tarea 8 — Pruebas y Verificación Local Completa** `[✅ Completado]`
+  - Guía reproducible en `docs/VERIFICACION_LOCAL.md` y script `npm run verify:local`.
+  - 16 controles pasan; los datos QA temporales se limpian aun cuando falla una aserción.
 - **Tarea 9 — Roles y protección de rutas** `[✅ Completado]`
   - Middleware valida cookie firmada, expiración y rol; redirige sesiones inválidas al login y
     roles incorrectos a su panel permitido.
 
 **Pendientes declarados (CLAUDE.md):**
 - [ ] Revisar y completar endpoints API faltantes.
-- [ ] Configurar tipos y validaciones en los route handlers.
-- [ ] Probar flujos de login (admin y barbero).
-- [ ] Verificar que la exportación CSV funcione correctamente.
+- [x] Configurar tipos y validaciones en los route handlers.
+- [x] Probar flujos de login (admin y barbero).
+- [x] Verificar que la exportación CSV funcione correctamente.
 
 ---
 
@@ -726,7 +735,7 @@ código real. Se marcan por prioridad.
 | 5 | Gestión de barberos y salarios | CRUD barberos + UI de PINs y esquemas (percentage/fixed) |
 | 6 | Panel de barbero (1-tap) | Registro de corte en ≤2 toques + ganancias acumuladas del día |
 | 7 | Dashboard de Admin y Reportes | Vista principal con métricas globales + cuadre de caja por método de pago + desglose por barbero (CSV ya en backend) |
-| 8 | Pruebas y Verificación Local Completa | Flujo end-to-end reproducible: registro de cortes → cálculo de comisiones → descarga del CSV |
+| 8 | Pruebas y Verificación Local Completa | Guía local + `npm run verify:local`, lint y build |
 | 9 | **(Nueva) Roles y protección de rutas** | Middleware que impide acceso del barbero a rutas admin |
 
 ### 13.2 Mejoras concretas propuestas
@@ -740,8 +749,8 @@ código real. Se marcan por prioridad.
    agrega por método de pago y barbero.
 6. **Zona horaria del reporte:** ✅ dashboard y CSV comparten fecha diaria de `America/Bogota`.
 7. **CRUD de servicios:** añadir `PUT`/`DELETE` a `/api/services` (pendiente).
-8. **Pruebas end-to-end (Tarea 8):** crear un flujo reproducible que cubra login, ambos tipos de
-   acuerdo, métodos de pago y validación del CSV (pendiente en Fase 5).
+8. **Pruebas end-to-end (Tarea 8):** ✅ `npm run verify:local` cubre login, ambos acuerdos,
+   métodos de pago, permisos, cierre diario y contenido CSV.
 
 ---
 
