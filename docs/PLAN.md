@@ -31,7 +31,7 @@ Fase 5  Tarea 8 · Pruebas y Verificación Local Completa
 
 ---
 
-## Fase 0 — Prerrequisitos técnicos `[P0]` ⛔
+## Fase 0 — Prerrequisitos técnicos `[P0]` ✅
 
 Ninguna tarea de UI debe empezar sin cerrar esta fase: las pantallas de admin/barbero dependen de
 *saber quién es el usuario* y de una base de datos coherente.
@@ -45,10 +45,10 @@ Ninguna tarea de UI debe empezar sin cerrar esta fase: las pantallas de admin/ba
   - Deriva `shopId`/`role` de la sesión; deja de aceptarlos como query/body.
   - Logout (`DELETE`/`POST /api/auth/logout`).
 - **Criterios de aceptación:**
-  - [ ] Tras login, el navegador recibe una cookie de sesión; recargar `/` mantiene la sesión.
-  - [ ] Un handler sin sesión válida responde `401`.
-  - [ ] El `shopId` usado por la API proviene de la sesión (no manipulable por el cliente).
-  - [ ] Logout invalida la sesión.
+  - [x] Tras login, el navegador recibe una cookie de sesión; recargar mantiene la sesión.
+  - [x] Un handler sin sesión válida responde `401`.
+  - [x] El `shopId` usado por la API proviene de la sesión (no manipulable por el cliente).
+  - [x] Logout invalida la sesión.
 - **Dependencias:** ninguna.
 - **Archivos:** `src/lib/session.ts` (nuevo), `src/app/api/auth/login/route.ts`,
   `src/app/login/page.tsx`, todos los `route.ts`.
@@ -62,26 +62,26 @@ Ninguna tarea de UI debe empezar sin cerrar esta fase: las pantallas de admin/ba
   - Login de admin valida contraseña; login de barbero compara hash del PIN.
   - `seed.ts` siembra credenciales ya hasheadas.
 - **Criterios de aceptación:**
-  - [ ] Login admin con contraseña incorrecta → `401`.
-  - [ ] `pin_code` en claro no existe en la base; el PIN se compara por hash.
-  - [ ] El seed sigue permitiendo entrar (PIN `1234`/`5678` documentados como dev).
+  - [x] Login admin con contraseña incorrecta → `401`.
+  - [x] `pin_code` en claro no existe en la base; el PIN se compara por hash.
+  - [x] El seed sigue permitiendo entrar (PIN `1234`/`5678` documentados como dev).
 - **Dependencias:** 0.3 (cambio de esquema).
-- **Archivos:** `src/db/schema.ts`, `src/db/init.ts` (o migración), `src/db/seed.ts`,
+- **Archivos:** `src/db/schema.ts`, `drizzle/` (migraciones), `src/db/seed.ts`,
   `src/app/api/auth/login/route.ts`, `src/app/api/barbers/route.ts`.
 
 ### 0.3 Estrategia de esquema / migraciones
 
-- **Objetivo:** una sola fuente de verdad del esquema (fin de la duplicación `schema.ts`/`init.ts`).
+- **Objetivo:** una sola fuente de verdad del esquema (`schema.ts` + migraciones Drizzle).
 - **Entregables:**
   - Flujo de migraciones `drizzle-kit generate` + `migrate`.
-  - Retirar el DDL manual de `init.ts` (o autogenerarlo desde el schema).
+  - Retirar el DDL manual de `init.ts` (completado).
   - Índices en `cuts_log(shop_id)`, `(barber_id)`, `(created_at)`.
 - **Criterios de aceptación:**
-  - [ ] `npm run db:migrate` crea/actualiza el esquema de forma idempotente.
-  - [ ] Cambiar un campo en `schema.ts` no requiere editar `init.ts` a mano.
-  - [ ] Existen los índices planificados.
+  - [x] `npm run db:migrate` crea/actualiza el esquema de forma idempotente.
+  - [x] Cambiar un campo en `schema.ts` no requiere editar DDL a mano.
+  - [x] Existen los índices planificados.
 - **Dependencias:** ninguna (habilita 0.2 y cambios futuros de datos).
-- **Archivos:** `drizzle.config.ts`, `drizzle/` (salida), `src/db/init.ts`, `package.json`.
+- **Archivos:** `drizzle.config.ts`, `drizzle/` (salida), `src/db/migrate.ts`, `package.json`.
 
 ### 0.4 Validación de entrada (zod)
 
@@ -90,8 +90,8 @@ Ninguna tarea de UI debe empezar sin cerrar esta fase: las pantallas de admin/ba
   - Esquemas zod por endpoint (`login`, `barbers`, `services`, `cuts`).
   - Respuesta `400` con detalle del campo inválido.
 - **Criterios de aceptación:**
-  - [ ] Body faltante o de tipo incorrecto → `400` (sin tocar la base).
-  - [ ] Los tipos del handler se derivan del esquema zod.
+  - [x] Body faltante o de tipo incorrecto → `400` (sin tocar la base).
+  - [x] Los tipos del handler se derivan del esquema zod.
 - **Dependencias:** 0.1.
 - **Archivos:** `src/lib/validation.ts` (nuevo), `package.json` (dep `zod`), `route.ts`.
 
@@ -128,27 +128,30 @@ Ninguna tarea de UI debe empezar sin cerrar esta fase: las pantallas de admin/ba
 - **Archivos:** `src/app/barber/page.tsx` (nuevo), `src/app/login/page.tsx` (redirect a `/barber`),
   `src/app/api/cuts/route.ts` (reuso).
 
-## Fase 3 — Tarea 7 · Dashboard de Admin y Reportes `[P1]` ⚠️
+## Fase 3 — Tarea 7 · Dashboard de Admin y Reportes `[P1]` ✅
 
 - **Objetivo:** vista principal con métricas globales, cuadre de caja y desglose por barbero.
 - **Entregables:**
-  - Nuevo endpoint de agregación `GET /api/reports/close?date=…` (por `paymentMethod` y por barbero).
-  - Página `/admin`: métricas del día (cortes, ingresos totales, comisión barberos, ingreso shop).
+  - Endpoint de agregación `GET /api/reports/close?date=…` (por método de pago y por barbero,
+    usando el día de `America/Bogota`).
+  - Página `/admin`: métricas del día (cortes, ingresos totales, comisión barberos, ingreso bruto
+    del shop).
   - Cuadre de caja: **Efectivo vs Transferencia**.
   - Desglose por barbero.
-  - Botón "Exportar CSV" → `GET /api/export`.
+  - Botón "Exportar CSV" → `GET /api/export?date=…`, con el mismo día del dashboard.
 - **Criterios de aceptación:**
-  - [ ] Los totales del dashboard coinciden con `cuts_log` para el día (verificación cruzada).
-  - [ ] El cuadre separa Efectivo y Transferencia y su suma = total del día.
-  - [ ] El desglose por barbero suma el total del día.
-  - [ ] El CSV descargado contiene las filas esperadas.
+  - [x] Los totales del dashboard coinciden con `cuts_log` para el día (verificación cruzada).
+  - [x] El cuadre separa Efectivo y Transferencia y su suma = total del día.
+  - [x] El desglose por barbero suma el total del día.
+  - [x] El CSV descargado contiene las filas esperadas para la fecha seleccionada.
 - **Nota de alcance (sueldo `fixed`):** el dashboard reporta **margen bruto** (`adminEarnings`) y
   **no** descuenta el sueldo fijo de los barberos con `salaryType='fixed'` (su `salaryValue` no se
   usa hoy). El **cuadre de caja** (efectivo vs transferencia) es independiente del tipo de acuerdo:
   mide el dinero cobrado. La liquidación de sueldos fijos se abordará en un **módulo de nómina
   futuro** (fuera del alcance de este plan).
 - **Dependencias:** 0.1, 0.4; datos de Fase 2 para verificación.
-- **Archivos:** `src/app/api/reports/close/route.ts` (nuevo), `src/app/admin/page.tsx` (nuevo).
+- **Archivos:** `src/app/api/reports/close/route.ts` (nuevo), `src/app/api/export/route.ts`,
+  `src/app/admin/page.tsx` (nuevo), `src/lib/reporting-date.ts`, `src/app/login/page.tsx`.
 
 ## Fase 4 — Tarea 9 · Roles y protección de rutas (nueva) `[P1]` ⛔
 

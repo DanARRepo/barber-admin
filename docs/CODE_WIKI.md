@@ -52,9 +52,9 @@ barberías (shops) dentro de una misma instancia.
 - Backend/API y capa de datos: implementados para *shops, users (admin/barber), services, cuts_log*.
 - Autenticación: login con **sesión** (cookie `httpOnly` firmada), contraseña de admin y PIN
   hasheados; handlers derivan `shopId`/`role` de la sesión.
-- UI: **login**, **gestión de barberos** (`/admin/barbers`) y **panel de barbero** (`/barber`)
-  implementados. Faltan el **dashboard del admin con reportes** y el **middleware de roles**
-  (ver [sección 12](#12-estado-del-plan-y-roadmap-8-tareas)).
+- UI: **login**, **dashboard de administración** (`/admin`), **gestión de barberos**
+  (`/admin/barbers`) y **panel de barbero** (`/barber`) implementados. Falta el **middleware de
+  roles** (ver [sección 12](#12-estado-del-plan-y-roadmap-8-tareas)).
 
 ---
 
@@ -70,7 +70,7 @@ través de Drizzle ORM.
 ┌─────────────────────────────────────────────────────────────────┐
 │                        Navegador (Cliente)                        │
 │   /  (home)   /login?type=admin|barber&shop=<slug>               │
-│   /admin/barbers (admin)      /barber (barbero)                  │
+│   /admin (admin) /admin/barbers (gestión) /barber (barbero)      │
 └───────────────────────────────┬───────────────────────────────────┘
                                 │ fetch() JSON / navegación
                                 ▼
@@ -80,6 +80,7 @@ través de Drizzle ORM.
 │   Páginas (React/TSX)            Route Handlers (API)             │
 │   ├─ app/page.tsx                ├─ POST       /api/auth/login    │
 │   ├─ app/login/page.tsx          ├─ POST       /api/auth/logout   │
+│   ├─ app/admin/page.tsx          ├─ GET /api/reports/close       │
 │   ├─ app/admin/barbers/page.tsx  ├─ GET|POST|PUT /api/barbers     │
 │   ├─ app/barber/page.tsx         ├─ GET|POST      /api/services   │
 │   └─ app/layout.tsx              ├─ GET|POST      /api/cuts      │
@@ -140,6 +141,7 @@ barber-admin/
     │   ├── login/
     │   │   └── page.tsx       # Pantalla de login (admin | barbero)
     │   ├── admin/
+    │   │   ├── page.tsx       # Dashboard de admin y cierre de caja (Tarea 7)
     │   │   └── barbers/
     │   │       └── page.tsx   # Gestión de barberos y acuerdos (Tarea 5)
     │   ├── barber/
@@ -150,6 +152,7 @@ barber-admin/
     │       ├── barbers/route.ts
     │       ├── services/route.ts
     │       ├── cuts/route.ts
+    │       ├── reports/close/route.ts
     │       └── export/route.ts
     ├── db/                    # Capa de datos
     │   ├── index.ts           # Conexión Drizzle + better-sqlite3
@@ -159,6 +162,7 @@ barber-admin/
     └── lib/                   # Utilidades de servidor
         ├── session.ts         # Sesión por cookie firmada (HMAC-SHA256)
         ├── password.ts        # Hash/verify de credenciales (scrypt)
+        ├── reporting-date.ts  # Fechas diarias en America/Bogota
         └── validation.ts      # Esquemas zod de entrada
 ```
 
@@ -265,13 +269,11 @@ export const db = drizzle(sqlite, { schema });
 Es la **fuente de verdad** del esquema (la que consume `drizzle-kit`). Exporta las tablas
 `shops`, `users`, `services`, `cutsLog`.
 
-### 5.3 [init.ts](file:///Users/daniel/Documents/cabelleros/barber-admin/src/db/init.ts) — Creación de tablas
+### 5.3 [migrate.ts](file:///Users/daniel/Documents/cabelleros/barber-admin/src/db/migrate.ts) — Migraciones
 
-Función `init()` que ejecuta `CREATE TABLE IF NOT EXISTS` mediante SQL crudo (`db.run(sql\`...\`)`)
-para las cuatro tablas. Ejecutada vía script `npm run db:init`.
-
-> ⚠️ El DDL está **duplicado** respecto a `schema.ts`. Si se cambia un campo en uno, debe
-> replicarse manualmente en el otro. Ver [mejoras](#14-observaciones-técnicas-y-deuda-técnica).
+Ejecuta las migraciones generadas por `drizzle-kit` desde `drizzle/` sobre `sqlite.db`. El esquema
+de `schema.ts` es la fuente de verdad; para agregar cambios se genera una migración y luego se
+aplica con `npm run db:migrate`.
 
 ### 5.4 [seed.ts](file:///Users/daniel/Documents/cabelleros/barber-admin/src/db/seed.ts) — Datos iniciales
 
@@ -299,9 +301,9 @@ Todos los handlers son **Route Handlers** de Next.js (App Router), con firma
 - **Sesión:** desde la Fase 0, todos los handlers (salvo `POST /api/auth/login`) exigen una
   sesión válida vía `getSession()`; sin sesión responden `401`. El `shopId` y el `role` **se
   derivan de la sesión**, no del cliente.
-- **Autorización:** los endpoints de administración (`barbers`, `services` POST, `export`)
-  comprueban `role === 'admin'` y responden `403` en caso contrario; un barbero solo opera sobre
-  sus propios datos (sus cortes).
+- **Autorización:** los endpoints de administración (`barbers`, `services` POST, `export`,
+  `reports/close`) comprueban `role === 'admin'` y responden `403` en caso contrario; un barbero
+  solo opera sobre sus propios datos (sus cortes).
 - **Validación:** los cuerpos se validan con esquemas `zod`
   ([validation.ts](file:///Users/daniel/Documents/cabelleros/barber-admin/src/lib/validation.ts)),
   devolviendo `400` con el detalle del campo inválido antes de tocar la base.
@@ -324,7 +326,7 @@ Archivo: [auth/login/route.ts](file:///Users/daniel/Documents/cabelleros/barber-
 - **Respuestas:** `{ success: true, user, shop }` (sin credenciales) o `400`/`401`/`404`/`500`.
 
 > El login establece una **sesión** (cookie `cabelleros_session`); el cliente redirige por rol
-> (admin → `/admin/barbers`) pero no persiste credenciales.
+> (admin → `/admin`, barbero → `/barber`) pero no persiste credenciales.
 
 ### 6.3 `/api/barbers` — Gestión de barberos
 Archivo: [barbers/route.ts](file:///Users/daniel/Documents/cabelleros/barber-admin/src/app/api/barbers/route.ts)
@@ -332,8 +334,8 @@ Archivo: [barbers/route.ts](file:///Users/daniel/Documents/cabelleros/barber-adm
 | Método | Params | Body | Descripción |
 |--------|--------|------|-------------|
 | `GET` | — | — | Lista los barberos (`role='barber'`) del shop de la sesión. Requiere admin |
-| `POST` | — | `{ name, email?, pinCode, salaryType?, salaryValue? }` | Crea barbero. Exige `name` y `pinCode`. Defaults: `salaryType='percentage'`, `salaryValue=50`, email autogenerado. Requiere admin |
-| `PUT` | — | `{ id, name?, email?, pinCode?, salaryType?, salaryValue? }` | Actualiza parcialmente (solo campos enviados). Exige `id`. Requiere admin |
+| `POST` | — | `{ name, email?, pinCode, salaryType?, salaryValue? }` | Crea barbero. Exige `name` y `pinCode`. Defaults: `salaryType='percentage'`, `salaryValue=50`; email opcional, almacenado como `NULL` si no se ingresa. Requiere admin |
+| `PUT` | — | `{ id, name?, email?, pinCode?, salaryType?, salaryValue? }` | Actualiza parcialmente; `email: null` permite borrarlo. Exige `id`. Requiere admin |
 
 **Función clave:** construcción del `update` con **spread condicional** para aplicar solo los
 campos enviados (el PIN se guarda hasheado con `hashSecret`):
@@ -341,7 +343,7 @@ campos enviados (el PIN se guarda hasheado con `hashSecret`):
 ```ts
 .set({
   ...(name && { name }),
-  ...(email && { email }),
+  ...(email !== undefined && { email: email?.trim() || null }),
   ...(pinCode && { pinHash: hashSecret(pinCode) }),
   ...(salaryType && { salaryType }),
   ...(salaryValue !== undefined && { salaryValue }),
@@ -394,14 +396,25 @@ else:                                      # fallback
 ### 6.6 `GET /api/export` — Exportación CSV
 Archivo: [export/route.ts](file:///Users/daniel/Documents/cabelleros/barber-admin/src/app/api/export/route.ts)
 
-- **Params:** —
-- **Lógica:** requiere admin; recupera los cortes del shop de la sesión con `barber` y `service`, y
-  genera un CSV en memoria.
+- **Params:** `?date=AAAA-MM-DD` (opcional; por defecto el día actual en `America/Bogota`).
+- **Lógica:** requiere admin; exporta los cortes del shop de la sesión y del día seleccionado, con
+  `barber` y `service`. Los textos se escapan para CSV y las fechas se muestran en hora Colombia.
 - **Cabeceras:** `Content-Type: text/csv; charset=utf-8`,
-  `Content-Disposition: attachment; filename="reporte_cortes_cabelleros.csv"`.
+  `Content-Disposition: attachment; filename="reporte_cortes_<fecha>.csv"`.
 
 **Columnas del CSV:**
 `ID, Fecha, Barbero, Servicio, MetodoPago, Total, GananciaBarbero, GananciaAdmin`
+
+### 6.7 `GET /api/reports/close` — Agregación diaria
+Archivo: [reports/close/route.ts](file:///Users/daniel/Documents/cabelleros/barber-admin/src/app/api/reports/close/route.ts)
+
+- **Params:** `?date=AAAA-MM-DD` (opcional; por defecto el día actual en `America/Bogota`).
+- **Autorización:** requiere sesión de administrador y limita la consulta al `shopId` de la sesión.
+- **Respuesta:** totales de cortes, monto cobrado, comisión de barberos e ingreso bruto del local;
+  agregados de efectivo/transferencia y desglose de esos montos por barbero.
+- Las filas históricas sin método de pago se cuentan como efectivo, igual que en el CSV.
+- Fechas inválidas responden `400`; el rango diario es desde medianoche local hasta la siguiente
+  medianoche en `America/Bogota`.
 
 ---
 
@@ -416,7 +429,8 @@ Archivo: [export/route.ts](file:///Users/daniel/Documents/cabelleros/barber-admi
 ### 7.2 [page.tsx](file:///Users/daniel/Documents/cabelleros/barber-admin/src/app/page.tsx) — Home
 
 Marcador de posición: muestra el título "Cabelleros" y el texto "Sistema de Gestión de Barbería
-en desarrollo...". **Aquí debería vivir el dashboard del admin / panel del barbero** según el rol.
+en desarrollo...". El dashboard de administración vive en `/admin` y el panel de barbero en
+`/barber`.
 
 ### 7.3 [login/page.tsx](file:///Users/daniel/Documents/cabelleros/barber-admin/src/app/login/page.tsx) — Login
 
@@ -429,7 +443,7 @@ Componente cliente (`'use client'`) que:
    - **Barbero:** campo *Código PIN* + selector de **Tienda** (hoy con una sola opción).
 3. En `handleSubmit`, hace `fetch('/api/auth/login', { method:'POST', ... })` con el payload
    correspondiente al tipo.
-4. Si `data.success`, navega a `/admin/barbers` (si `data.user.role === 'admin'`) o a `/barber`
+4. Si `data.success`, navega a `/admin` (si `data.user.role === 'admin'`) o a `/barber`
    (barbero) con `router.push(...)`, y llama `router.refresh()`.
 5. Ofrece un enlace "Cambiar a Administrador/Barbero" que alterna `?type=`.
 6. Maneja estado de `loading` y muestra el `error` devuelto por la API.
@@ -471,6 +485,17 @@ Componente cliente optimizado para uso táctil (tablet/móvil):
    el servidor desde la sesión) y recarga los datos para refrescar la ganancia del día.
 5. Botón **Cerrar sesión** → `POST /api/auth/logout` y redirección a `/login`.
 
+### 7.6 [admin/page.tsx](file:///Users/daniel/Documents/cabelleros/barber-admin/src/app/admin/page.tsx) — Dashboard de Admin (Tarea 7)
+
+Dashboard de cierre diario que:
+
+1. Consulta `GET /api/reports/close?date=…` al entrar y al cambiar la fecha; incluye acción de
+   recarga y redirección al login si no hay sesión.
+2. Presenta cobro total, número de cortes, comisión de barberos e ingreso bruto del local.
+3. Desglosa efectivo y transferencias, más totales por barbero.
+4. Exporta el CSV del mismo día mediante `GET /api/export?date=…`.
+5. Explicita que el ingreso bruto no descuenta los sueldos fijos ni otros gastos.
+
 ---
 
 ## 8. Lógica de negocio clave
@@ -492,9 +517,8 @@ Centralizado en `POST /api/cuts`. Puntos a tener presentes:
 - Cada corte guarda `paymentMethod` (`'cash'` | `'transfer'`).
 - El cuadre mide **dinero cobrado** por método y **no depende** del `salaryType`: un corte de
   25.000 entró 25.000 a la caja, sea el barbero `percentage` o `fixed`.
-- Aún **no existe** un endpoint/reporte de cierre de caja que agregue por método y por día; el
-  dato ya se captura y se expone en el CSV. Es un candidato natural para un endpoint
-  `/api/reports/close` (ver [mejoras](#13-mejoras-propuestas-al-plan) y Fase 3 del [PLAN](./PLAN.md)).
+- El endpoint `GET /api/reports/close?date=…` agrega cobros por método y barbero para el día
+  seleccionado en `America/Bogota`; el dashboard y el CSV comparten el mismo rango diario.
 
 ### 8.3 Multi-tenancy
 
@@ -514,7 +538,7 @@ Centralizado en `POST /api/cuts`. Puntos a tener presentes:
 | `react` / `react-dom` | 19.0.0 | UI |
 | `drizzle-orm` | ^0.36.4 | ORM sobre SQLite |
 | `better-sqlite3` | ^11.5.0 | Driver SQLite sincrónico |
-| `lucide-react` | ^0.460.0 | Iconografía (aún sin uso en `src/`) |
+| `lucide-react` | ^0.460.0 | Iconografía del dashboard de administración |
 | `@types/better-sqlite3` | ^7.6.11 | Tipos del driver |
 
 ### 9.2 Dependencias de desarrollo (`devDependencies`)
@@ -523,7 +547,7 @@ Centralizado en `POST /api/cuts`. Puntos a tener presentes:
 |---------|-----|
 | `typescript` | Compilación/tipado |
 | `drizzle-kit` | Generación de migraciones/config |
-| `tsx` | Ejecutar scripts TS (`db:init`, `db:seed`) |
+| `tsx` | Ejecutar scripts TS (`db:migrate`, `db:seed`) |
 | `tailwindcss`, `postcss`, `autoprefixer` | Estilos |
 | `@types/node`, `@types/react`, `@types/react-dom` | Tipos |
 
@@ -535,7 +559,8 @@ app/api/barbers/route.ts ──────────────────�
 app/api/services/route.ts ──────────────────────────────────► db ──► schema
 app/api/cuts/route.ts ──────────────────────────────────────► db ──► schema
 app/api/export/route.ts ────────────────────────────────────► db ──► schema
-db/init.ts ──► db (index)
+app/api/reports/close/route.ts ──────────────────────────────► db ──► schema
+db/migrate.ts ──► db (index)
 db/seed.ts ──► db (index), schema
 ```
 
@@ -564,9 +589,10 @@ Alias de importación: `@/*` → `./src/*` (definido en
 | `build` | `next build` | Build de producción |
 | `start` | `next start` | Servidor de producción |
 | `lint` | `next lint` | Lint |
-| `db:init` | `tsx src/db/init.ts` | Crea las tablas |
+| `db:generate` | `drizzle-kit generate` | Genera una migración desde el schema |
+| `db:migrate` | `tsx src/db/migrate.ts` | Aplica migraciones |
 | `db:seed` | `tsx src/db/seed.ts` | Inserta datos iniciales |
-| `setup` | `npm run db:init && npm run db:seed` | Inicializa + siembra |
+| `setup` | `npm run db:migrate && npm run db:seed` | Migra + siembra |
 
 ---
 
@@ -583,8 +609,8 @@ Alias de importación: `@/*` → `./src/*` (definido en
 # 1. Instalar dependencias
 npm install
 
-# 2. Inicializar base de datos y sembrar datos (crea sqlite.db)
-npm run setup        # equivale a: npm run db:init && npm run db:seed
+# 2. Aplicar migraciones y sembrar datos (crea sqlite.db)
+npm run setup        # equivale a: npm run db:migrate && npm run db:seed
 
 # 3. Desarrollo
 npm run dev          # http://localhost:3000
@@ -606,17 +632,13 @@ Rutas: `/` (home), `/login?type=admin`, `/login?type=barber`.
 ### Pruebas rápidas de API
 
 ```bash
-curl -X POST localhost:3000/api/auth/login \
+# Iniciar sesión de admin y guardar la cookie
+curl -c cookies.txt -X POST localhost:3000/api/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"type":"barber","pinCode":"1234","shopSlug":"cabelleros"}'
+  -d '{"type":"admin","email":"admin@cabelleros.com","password":"admin123"}'
 
-curl 'localhost:3000/api/services?shopId=shop-cabelleros-1'
-
-curl -X POST localhost:3000/api/cuts \
-  -H 'Content-Type: application/json' \
-  -d '{"barberId":"user-barber-1","serviceId":"srv-1","paymentMethod":"cash"}'
-
-curl 'localhost:3000/api/export?shopId=shop-cabelleros-1' -o reporte.csv
+curl -b cookies.txt 'localhost:3000/api/reports/close?date=2026-12-03'
+curl -b cookies.txt 'localhost:3000/api/export?date=2026-12-03' -o reporte.csv
 ```
 
 ---
@@ -638,7 +660,7 @@ tareas **1–4** se derivan de lo implementado. Complementado con los pendientes
 | 4 | Autenticación (admin por email+contraseña / barbero por PIN) | ✅ Completado | `api/auth/login/route.ts` + [session.ts](file:///Users/daniel/Documents/cabelleros/barber-admin/src/lib/session.ts) (cookie firmada) |
 | 5 | Gestión de Barberos y Acuerdos Salariales | ✅ Completado | UI [admin/barbers/page.tsx](file:///Users/daniel/Documents/cabelleros/barber-admin/src/app/admin/barbers/page.tsx) + API `api/barbers` (GET/POST/PUT) |
 | 6 | Panel de Barbero (Registro Rápido de Cortes) | ✅ Completado | UI [barber/page.tsx](file:///Users/daniel/Documents/cabelleros/barber-admin/src/app/barber/page.tsx) (grid táctil + método de pago + ganancia del día) sobre `api/cuts` |
-| 7 | Dashboard de Admin y Reportes | ⚠️ Parcial | Backend `api/export` (CSV) listo; **falta** la vista principal con métricas globales, cuadre de caja por método de pago y desglose por barbero |
+| 7 | Dashboard de Admin y Reportes | ✅ Completado | UI `/admin`, endpoint `api/reports/close` y CSV por fecha |
 | 8 | Pruebas y Verificación Local Completa | ⏳ Pendiente | Flujo de prueba **end-to-end** (registro de cortes, cálculo automático de comisiones y descarga del CSV) |
 
 ### 12.1 Detalle de las tareas (según el plan)
@@ -654,10 +676,10 @@ tareas **1–4** se derivan de lo implementado. Complementado con los pendientes
   - Frontend: página `/barber` con grid táctil de servicios, selector de método de pago
     (Efectivo / Transferencia), confirmación vía `POST /api/cuts` y ganancia acumulada del día.
   - El `barberId`/`shopId` provienen de la sesión; el login del barbero redirige a `/barber`.
-- **Tarea 7 — Dashboard de Admin y Reportes** `[⚠️ Parcial]`
-  - Backend: endpoint `/api/export` para descarga en CSV listo.
-  - Pendiente: vista principal con métricas globales, cuadre de caja por método de pago y
-    desglose por barbero.
+- **Tarea 7 — Dashboard de Admin y Reportes** `[✅ Completado]`
+  - Dashboard `/admin` con métricas diarias, efectivo vs transferencia y desglose por barbero.
+  - `GET /api/reports/close` agrega cortes por fecha en zona `America/Bogota`; el CSV exporta
+    esa misma fecha seleccionada.
 - **Tarea 8 — Pruebas y Verificación Local Completa** `[⏳ Pendiente]`
   - Pendiente: flujo de prueba end-to-end (registro de cortes, cálculo automático de comisiones
     y descarga del CSV).
@@ -680,7 +702,7 @@ código real. Se marcan por prioridad.
 | # | Tarea (revisada) | Entregable verificable |
 |---|------------------|------------------------|
 | 1 | Fundamentos del proyecto | `npm run dev` levanta la app; `npm run build` pasa |
-| 2 | Modelo de datos multi-tenant | `schema.ts` + `init.ts` coherentes; sin duplicar DDL |
+| 2 | Modelo de datos multi-tenant | `schema.ts` + migraciones Drizzle coherentes |
 | 3 | Base inicial y seed idempotente | `npm run setup` crea `sqlite.db` reproducible |
 | 4 | Autenticación + **sesión** | Login admin/barbero **con persistencia de sesión (cookie/JWT)** |
 | 5 | Gestión de barberos y salarios | CRUD barberos + UI de PINs y esquemas (percentage/fixed) |
@@ -691,31 +713,17 @@ código real. Se marcan por prioridad.
 
 ### 13.2 Mejoras concretas propuestas
 
-1. **Sesión real (Tarea 4):** hoy el login solo devuelve el usuario. Añadir cookie `httpOnly`
-   firmada (o JWT) y derivar `shopId`/`role` de la sesión en cada handler, en lugar de aceptarlos
-   como parámetros. Esto convierte la multi-tenencia en *fuerte*.
-2. **Contraseña de admin:** el login de admin valida solo por email. Añadir hash de contraseña
-   (p. ej. `bcrypt`) y campo dedicado.
-3. **Hash de PIN:** almacenar `pinCode` como hash en lugar de texto plano.
-4. **Eliminar duplicación de DDL:** usar migraciones de `drizzle-kit`
-   (`drizzle-kit generate` / `migrate`) y retirar el DDL manual de `init.ts`, o generar `init.ts`
-   desde el schema.
-5. **Cuadre de caja (Tarea 7):** nuevo `GET /api/reports/close?shopId&date` que agregue por
-   `paymentMethod` y sume `barberEarnings`/`adminEarnings` por barbero, para alimentar las
-   métricas globales del dashboard.
-6. **Validación de entrada:** introducir `zod` en los handlers (coherente con el pendiente
-   "configurar validaciones").
-7. **Índices:** añadir índices en `shop_id`, `barber_id`, `service_id`, `created_at` de
-   `cuts_log` para consultas por día/barbero.
-8. **CRUD completo de servicios:** añadir `PUT`/`DELETE` a `/api/services`.
-9. **Zona horaria del CSV:** `toLocaleString()` usa la zona del servidor; fijar una zona
-   (p. ej. `America/Bogota`) o exportar ISO 8601 para evitar ambigüedad.
-10. **UI pendiente (Tareas 5, 6, 7):** priorizar el panel de barbero (bloquea el flujo operativo
-    diario) y luego el dashboard del admin con reportes.
-11. **Pruebas end-to-end (Tarea 8):** dejar un flujo de verificación reproducible; checklist de
-    casos: (a) login admin y barbero, (b) registro de corte por cada `salaryType`
-    (`percentage` / `fixed`), (c) cuadre Efectivo vs Transferencia, (d) descarga y validación del
-    CSV.
+1. **Sesión y multi-tenancy (Tarea 4):** ✅ cookie `httpOnly` firmada; `shopId` y `role` se
+   derivan de la sesión.
+2. **Credenciales:** ✅ contraseña de admin y PIN de barbero almacenados con hash `scrypt`.
+3. **Migraciones y validación:** ✅ `drizzle-kit` y esquemas `zod` aplicados en los handlers.
+4. **Índices de cortes:** ✅ índices para `shop_id`, `barber_id` y `created_at`.
+5. **Cuadre de caja (Tarea 7):** ✅ `GET /api/reports/close?date`, limitado al shop de la sesión,
+   agrega por método de pago y barbero.
+6. **Zona horaria del reporte:** ✅ dashboard y CSV comparten fecha diaria de `America/Bogota`.
+7. **CRUD de servicios:** añadir `PUT`/`DELETE` a `/api/services` (pendiente).
+8. **Pruebas end-to-end (Tarea 8):** crear un flujo reproducible que cubra login, ambos tipos de
+   acuerdo, métodos de pago y validación del CSV (pendiente en Fase 5).
 
 ---
 
@@ -730,9 +738,10 @@ código real. Se marcan por prioridad.
 | Validación | Esquemas `zod` en los handlers (Fase 0) | ✅ Resuelto |
 | Rendimiento | Índices en `cuts_log(shop_id, barber_id, created_at)` (Fase 0) | ✅ Resuelto |
 | Modelo `fixed` | El barbero con sueldo fijo acumula 0 por corte y el shop retiene el 100%; `salaryValue` **no se usa** ni se descuenta de la utilidad → el ingreso shop es margen bruto. Nómina fuera de alcance (módulo futuro) | Medio (regla de negocio documentada) |
-| API | Sin `PUT`/`DELETE` en servicios; sin endpoint de cierre de caja | Medio |
-| Export | Escapado CSV ingenuo (no escapa `"` internas); zona horaria del servidor | Bajo |
-| Código muerto | `lucide-react` en dependencias pero no usado en `src/` | Bajo |
+| API | Sin `PUT`/`DELETE` en servicios | Medio |
+| Export | CSV diario con fecha en zona `America/Bogota`; exporta el día seleccionado | ✅ Resuelto |
+| Nómina | Los sueldos `fixed` no se liquidan ni descuentan del margen bruto | Medio (módulo futuro) |
+| Código muerto | `lucide-react` está usado en el dashboard de admin | ✅ En uso |
 
 ---
 
@@ -754,5 +763,5 @@ código real. Se marcan por prioridad.
 
 ---
 
-> **Mantenimiento:** este documento refleja el estado del código en la rama `main` al momento de
-> su generación (12 archivos fuente en `src/`). Actualícese al cerrar cada tarea del roadmap.
+> **Mantenimiento:** esta wiki refleja el estado del código al cierre de la Fase 3. Actualícese al
+> cerrar cada tarea del roadmap.
