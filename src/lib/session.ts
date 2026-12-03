@@ -1,16 +1,14 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
+import {
+  SESSION_COOKIE_NAME,
+  SESSION_SECRET_FALLBACK,
+  type SessionData,
+} from "@/lib/session-shared";
+export type { SessionData } from "@/lib/session-shared";
 
-const COOKIE_NAME = "cabelleros_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 horas
-const SECRET = process.env.SESSION_SECRET || "dev-secret-change-me";
-
-export type SessionData = {
-  userId: string;
-  shopId: string;
-  role: "admin" | "barber";
-  name: string;
-};
+const SECRET = process.env.SESSION_SECRET || SESSION_SECRET_FALLBACK;
 
 function sign(payload: string): string {
   return crypto.createHmac("sha256", SECRET).update(payload).digest("base64url");
@@ -46,7 +44,7 @@ function decode(token: string): SessionData | null {
 /** Emite la cookie de sesión firmada (httpOnly). */
 export async function createSession(session: SessionData): Promise<void> {
   const store = await cookies();
-  store.set(COOKIE_NAME, encode(session), {
+  store.set(SESSION_COOKIE_NAME, encode(session), {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
@@ -58,7 +56,7 @@ export async function createSession(session: SessionData): Promise<void> {
 /** Lee y valida la sesión actual; devuelve null si no hay sesión válida. */
 export async function getSession(): Promise<SessionData | null> {
   const store = await cookies();
-  const token = store.get(COOKIE_NAME)?.value;
+  const token = store.get(SESSION_COOKIE_NAME)?.value;
   if (!token) return null;
   return decode(token);
 }
@@ -66,5 +64,5 @@ export async function getSession(): Promise<SessionData | null> {
 /** Elimina la cookie de sesión. */
 export async function destroySession(): Promise<void> {
   const store = await cookies();
-  store.delete(COOKIE_NAME);
+  store.delete(SESSION_COOKIE_NAME);
 }

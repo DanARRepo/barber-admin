@@ -153,18 +153,19 @@ Ninguna tarea de UI debe empezar sin cerrar esta fase: las pantallas de admin/ba
 - **Archivos:** `src/app/api/reports/close/route.ts` (nuevo), `src/app/api/export/route.ts`,
   `src/app/admin/page.tsx` (nuevo), `src/lib/reporting-date.ts`, `src/app/login/page.tsx`.
 
-## Fase 4 — Tarea 9 · Roles y protección de rutas (nueva) `[P1]` ⛔
+## Fase 4 — Tarea 9 · Roles y protección de rutas (nueva) `[P1]` ✅
 
 - **Objetivo:** impedir que un barbero acceda a rutas de admin y viceversa.
 - **Entregables:**
   - `src/middleware.ts` que valida la sesión y el rol por prefijo de ruta.
   - Redirecciones: sin sesión → `/login`; rol incorrecto → su panel.
 - **Criterios de aceptación:**
-  - [ ] Barbero autenticado que visita `/admin` es redirigido a `/barber`.
-  - [ ] Usuario sin sesión que visita `/admin` o `/barber` va a `/login`.
-  - [ ] Admin puede acceder a `/admin`; barbero solo a `/barber`.
+  - [x] Barbero autenticado que visita `/admin` es redirigido a `/barber`.
+  - [x] Usuario sin sesión válida que visita `/admin` o `/barber` va a `/login`.
+  - [x] Admin puede acceder a `/admin`; barbero solo a `/barber`.
 - **Dependencias:** 0.1.
-- **Archivos:** `src/middleware.ts` (nuevo).
+- **Archivos:** `src/middleware.ts`, `src/lib/session-shared.ts`,
+  `src/lib/session-token.ts`, `src/lib/session.ts`.
 
 ## Fase 5 — Tarea 8 · Pruebas y Verificación Local Completa `[P2]` ⏳
 

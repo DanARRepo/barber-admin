@@ -17,7 +17,7 @@
 9. [Dependencias](#9-dependencias)
 10. [Configuración del proyecto](#10-configuración-del-proyecto)
 11. [Cómo ejecutar el proyecto](#11-cómo-ejecutar-el-proyecto)
-12. [Estado del plan y roadmap (8 tareas)](#12-estado-del-plan-y-roadmap-8-tareas)
+12. [Estado del plan y roadmap (9 tareas)](#12-estado-del-plan-y-roadmap-9-tareas)
 13. [Mejoras propuestas al plan](#13-mejoras-propuestas-al-plan)
 14. [Observaciones técnicas y deuda técnica](#14-observaciones-técnicas-y-deuda-técnica)
 15. [Glosario](#15-glosario)
@@ -53,8 +53,8 @@ barberías (shops) dentro de una misma instancia.
 - Autenticación: login con **sesión** (cookie `httpOnly` firmada), contraseña de admin y PIN
   hasheados; handlers derivan `shopId`/`role` de la sesión.
 - UI: **login**, **dashboard de administración** (`/admin`), **gestión de barberos**
-  (`/admin/barbers`) y **panel de barbero** (`/barber`) implementados. Falta el **middleware de
-  roles** (ver [sección 12](#12-estado-del-plan-y-roadmap-8-tareas)).
+  (`/admin/barbers`) y **panel de barbero** (`/barber`) implementados; las rutas de ambos paneles
+  están protegidas por middleware de sesión y rol.
 
 ---
 
@@ -154,13 +154,16 @@ barber-admin/
     │       ├── cuts/route.ts
     │       ├── reports/close/route.ts
     │       └── export/route.ts
+    ├── middleware.ts          # Protege /admin y /barber según sesión y rol
     ├── db/                    # Capa de datos
     │   ├── index.ts           # Conexión Drizzle + better-sqlite3
     │   ├── schema.ts          # Definición de tablas (fuente de verdad)
     │   ├── migrate.ts         # Runner de migraciones (drizzle-kit migrator)
     │   └── seed.ts            # Datos iniciales (shop, admin, barberos, servicios)
     └── lib/                   # Utilidades de servidor
-        ├── session.ts         # Sesión por cookie firmada (HMAC-SHA256)
+        ├── session.ts         # Emite/lee sesión por cookie firmada
+        ├── session-shared.ts  # Nombre de cookie, secreto fallback y tipo de sesión
+        ├── session-token.ts   # Verifica el token con Web Crypto para middleware
         ├── password.ts        # Hash/verify de credenciales (scrypt)
         ├── reporting-date.ts  # Fechas diarias en America/Bogota
         └── validation.ts      # Esquemas zod de entrada
@@ -304,6 +307,8 @@ Todos los handlers son **Route Handlers** de Next.js (App Router), con firma
 - **Autorización:** los endpoints de administración (`barbers`, `services` POST, `export`,
   `reports/close`) comprueban `role === 'admin'` y responden `403` en caso contrario; un barbero
   solo opera sobre sus propios datos (sus cortes).
+- **Rutas de página:** `src/middleware.ts` valida sesión y rol antes de permitir `/admin` o
+  `/barber`; los Route Handlers mantienen sus propias comprobaciones de autorización.
 - **Validación:** los cuerpos se validan con esquemas `zod`
   ([validation.ts](file:///Users/daniel/Documents/cabelleros/barber-admin/src/lib/validation.ts)),
   devolviendo `400` con el detalle del campo inválido antes de tocar la base.
@@ -496,6 +501,15 @@ Dashboard de cierre diario que:
 4. Exporta el CSV del mismo día mediante `GET /api/export?date=…`.
 5. Explicita que el ingreso bruto no descuenta los sueldos fijos ni otros gastos.
 
+### 7.7 [middleware.ts](file:///Users/daniel/Documents/cabelleros/barber-admin/src/middleware.ts) — Protección por rol (Tarea 9)
+
+- Se ejecuta únicamente en `/admin/:path*` y `/barber/:path*`.
+- Sin cookie válida, o con firma incorrecta/token vencido, redirige a `/login`.
+- Si el rol no corresponde a la ruta, redirige al panel permitido (`admin` → `/admin`,
+  `barber` → `/barber`).
+- Verifica la misma cookie HMAC-SHA256 de `session.ts` con Web Crypto, compatible con el runtime
+  Edge de Middleware; las APIs conservan sus controles de sesión y rol.
+
 ---
 
 ## 8. Lógica de negocio clave
@@ -643,13 +657,13 @@ curl -b cookies.txt 'localhost:3000/api/export?date=2026-12-03' -o reporte.csv
 
 ---
 
-## 12. Estado del plan y roadmap (8 tareas)
+## 12. Estado del plan y roadmap (9 tareas)
 
 > El plan de ejecución accionable (fases, criterios de aceptación, dependencias y ruta crítica)
 > vive en [PLAN.md](./PLAN.md). Esta sección resume el estado *as-is* del plan.
 
-Resumen del estado del plan (8 tareas). Las tareas **5–8** provienen del plan del proyecto; las
-tareas **1–4** se derivan de lo implementado. Complementado con los pendientes declarados en
+Resumen del estado del plan. Las tareas **5–8** provienen del plan del proyecto; la tarea **9**
+añade la protección de rutas, y las tareas **1–4** se derivan de lo implementado. Complementado con los pendientes declarados en
 [CLAUDE.md](file:///Users/daniel/Documents/cabelleros/barber-admin/CLAUDE.md).
 
 | # | Tarea | Estado | Evidencia / Pendiente |
@@ -662,6 +676,7 @@ tareas **1–4** se derivan de lo implementado. Complementado con los pendientes
 | 6 | Panel de Barbero (Registro Rápido de Cortes) | ✅ Completado | UI [barber/page.tsx](file:///Users/daniel/Documents/cabelleros/barber-admin/src/app/barber/page.tsx) (grid táctil + método de pago + ganancia del día) sobre `api/cuts` |
 | 7 | Dashboard de Admin y Reportes | ✅ Completado | UI `/admin`, endpoint `api/reports/close` y CSV por fecha |
 | 8 | Pruebas y Verificación Local Completa | ⏳ Pendiente | Flujo de prueba **end-to-end** (registro de cortes, cálculo automático de comisiones y descarga del CSV) |
+| 9 | Roles y protección de rutas | ✅ Completado | Middleware para `/admin` y `/barber`, valida sesión y rol |
 
 ### 12.1 Detalle de las tareas (según el plan)
 
@@ -683,6 +698,9 @@ tareas **1–4** se derivan de lo implementado. Complementado con los pendientes
 - **Tarea 8 — Pruebas y Verificación Local Completa** `[⏳ Pendiente]`
   - Pendiente: flujo de prueba end-to-end (registro de cortes, cálculo automático de comisiones
     y descarga del CSV).
+- **Tarea 9 — Roles y protección de rutas** `[✅ Completado]`
+  - Middleware valida cookie firmada, expiración y rol; redirige sesiones inválidas al login y
+    roles incorrectos a su panel permitido.
 
 **Pendientes declarados (CLAUDE.md):**
 - [ ] Revisar y completar endpoints API faltantes.
@@ -731,7 +749,7 @@ código real. Se marcan por prioridad.
 
 | Área | Observación | Estado / Impacto |
 |------|-------------|------------------|
-| Seguridad | Sesión por cookie firmada; contraseña de admin y PIN hasheados; endpoints protegidos (Fase 0) | ✅ Resuelto |
+| Seguridad | Sesión por cookie firmada; contraseña de admin y PIN hasheados; APIs con autorización y rutas con middleware por rol (Fases 0 y 4) | ✅ Resuelto |
 | Multi-tenant | `shopId` derivado de la sesión en todos los handlers (Fase 0) | ✅ Resuelto |
 | Esquema | Migraciones `drizzle-kit`; `init.ts` retirado (Fase 0) | ✅ Resuelto |
 | Defaults | `$defaultFn(() => new Date())` por fila (Fase 0) | ✅ Resuelto |
